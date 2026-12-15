@@ -47,11 +47,13 @@ public sealed class ConversationItem
     public ImageSource? Photo { get; }
     public string Time => Source.Time is { } t ? Display.Time(t) : "";
     public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : Display.Text(Source.LastText)).ReplaceLineEndings(" ");
+    public string PinText => Source.Pinned ? "Frigør fra toppen" : "Fastgør øverst";
+    public string PinGlyph => Source.Pinned ? "\uE77A" : "\uE718";
     public int Unread => Source.Unread;
     public Visibility UnreadVisibility => Source.Unread > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Windows.UI.Text.FontWeight TitleWeight =>
         Source.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
-    public string AccessibleName => $"{Title}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
+    public string AccessibleName => $"{Title}{(Source.Pinned ? ", fastgjort" : "")}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
 
     public bool SameAs(ConversationItem other) =>
         Source with { Photo = null } == other.Source with { Photo = null } && ReferenceEquals(Photo, other.Photo) && Time == other.Time;

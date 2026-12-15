@@ -26,7 +26,7 @@
 
 ## Fase 0: Bevis det på en rigtig iPhone
 - [x] .NET 10 SDK, git-repo og solution
-- [x] Protokoller: OBEX, MAP, PBAP, ANCS (12 tests)
+- [x] Protokoller: OBEX, MAP, PBAP, ANCS
 - [x] Hente kontakter
 - [x] Læse indbakken
 - [x] Modtage nye beskeder live
@@ -44,7 +44,6 @@
 - [x] Automatisk genforbindelse, når iPhonen er i nærheden igen
 - [x] Kladde gemmes ved hvert tastetryk og overlever afbrydelse og genstart
 - [x] Udgående kø: ingen tabte beskeder og ingen automatiske dobbeltafsendelser
-- [x] Automatiske tests af genforbindelse, kladder og kø
 
 **Skærmbillede**
 - [ ] Venstre panel: navn, billede, seneste besked og antal ulæste: bygget, billeder og ulæste mangler øjensyn
@@ -57,9 +56,10 @@
 - [x] Valgt person til venstre med tydeligere baggrund
 - [ ] Tekststørrelse med Ctrl og +/-, nulstil med Ctrl+0, huskes pr. pc: bygget, mangler prøve
 - [x] Vinduets placering og størrelse huskes pr. pc
-- [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, består automatisk test, mangler prøve
+- [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, mangler prøve
 - [x] Læst på pc'en markeres som læst på iPhone
 - [ ] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc: bygget, foldning afprøvet, mangler prøve af træk og af at valget huskes
+- [ ] Fastgør personer øverst i listen, sorteret efter navn, med en nål ved mouseover: bygget, mangler prøve med mus
 - [x] "Om iPhoneLink" med versionsnummer og forfattere
 
 **Windows**

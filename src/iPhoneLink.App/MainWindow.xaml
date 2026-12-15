@@ -59,7 +59,7 @@
             <AutoSuggestBox x:Name="SearchBox" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" Grid.Row="1" PlaceholderText="Søg i samtaler" QueryIcon="Find"
                             TextChanged="SearchBox_TextChanged" />
             <ListView x:Name="ConversationList" Grid.Row="2" SelectionMode="Single"
-                      SelectionChanged="ConversationList_SelectionChanged">
+                      SelectionChanged="ConversationList_SelectionChanged" ContextRequested="ConversationList_ContextRequested">
                 <ListView.Resources>
                     <ResourceDictionary>
                         <ResourceDictionary.ThemeDictionaries>
@@ -79,13 +79,14 @@
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        <Setter Property="Padding" Value="8" />
+                        <Setter Property="Padding" Value="0" />
                         <Setter Property="MinWidth" Value="0" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:ConversationItem">
-                        <Grid ColumnSpacing="{x:Bind local:SidePanel.Current.ItemSpacing, Mode=OneWay}" AutomationProperties.Name="{x:Bind AccessibleName}" ToolTipService.ToolTip="{x:Bind Title}">
+                        <Grid Padding="8" Background="Transparent" PointerEntered="Person_PointerEntered" PointerExited="Person_PointerExited"
+                              ColumnSpacing="{x:Bind local:SidePanel.Current.ItemSpacing, Mode=OneWay}" AutomationProperties.Name="{x:Bind AccessibleName}" ToolTipService.ToolTip="{x:Bind Title}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -105,6 +106,14 @@
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <InfoBadge Value="{x:Bind Unread}" Visibility="{x:Bind UnreadVisibility}" HorizontalAlignment="Right" />
                             </StackPanel>
+                            <!-- Shown on top of the time while the mouse is over the row -->
+                            <Border Grid.ColumnSpan="3" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="4" Visibility="Collapsed"
+                                    Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}">
+                                <Button Width="36" Height="32" Padding="0" AllowFocusOnInteraction="False" Tag="{x:Bind Source}" Click="Pin_Click"
+                                        AutomationProperties.Name="{x:Bind PinText}" ToolTipService.ToolTip="{x:Bind PinText}">
+                                    <FontIcon Glyph="{x:Bind PinGlyph}" FontSize="14" />
+                                </Button>
+                            </Border>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>

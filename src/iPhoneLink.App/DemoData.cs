@@ -25,6 +25,7 @@ internal static class DemoData
         In("+4522222222", "Attachment: 1 Image", -2, read: false);
         store.SetStatus(store.Queue("+4533333333", "Torsdag passer fint").Id, MessageStatus.Uncertain);
         store.SaveDraft("+4533333333", "Jeg kan fra klokken");
+        store.SetPinned("+4522222222", true);
         return store;
     }
 }

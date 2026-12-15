@@ -11,6 +11,7 @@ Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no 
 ## Features
 
 - **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
+- **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
 - **Reconnects by itself** when the phone is back in range.
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
@@ -81,12 +82,11 @@ Ruvan Fernando and Claude (Anthropic).
 
 ```powershell
 dotnet build
-dotnet test
 ```
 
 The version number is set in `Directory.Build.props`. The app shows it, with the commit it was built from, under **Om iPhoneLink**: the info button at the bottom left, or the tray icon's menu.
 
-Close iPhoneLink before building, because a running app locks its own files. The tests do not need a phone.
+Close iPhoneLink before building, because a running app locks its own files.
 
 | Folder | Contents |
 |---|---|
@@ -95,7 +95,6 @@ Close iPhoneLink before building, because a running app locks its own files. The
 | `src/iPhoneLink.Data` | Encrypted storage, synchronisation and the outgoing queue |
 | `src/iPhoneLink.Bluetooth` | Bluetooth connections through the Windows APIs |
 | `spikes/BluetoothProbe` | Command-line tool for testing against a real phone |
-| `tests/iPhoneLink.Core.Tests` | Tests of the protocols, storage and synchronisation |
 
 The app uses these Bluetooth protocols:
 

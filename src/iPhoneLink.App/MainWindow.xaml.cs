@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     private string? _key;
     private bool _updatingList, _active, _quitting, _dragging, _aboutOpen;
     private double _widthBeforeDrag;
+    private Border? _visiblePin;
     private int _refreshPending;
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -273,6 +274,50 @@ public sealed partial class MainWindow : Window
     {
         if (!_updatingList && ConversationList.SelectedItem is ConversationItem item && item.Key != _key)
             OpenConversation(item.Source.Address);
+    }
+
+    // ---- Pinned people ----
+
+    private void Person_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        HidePin(); // a row that was moved by a refresh may not have reported that the mouse left it
+        if (SidePanel.Current.IsCompact) return; // it would cover the picture
+        _visiblePin = ((Grid)sender).Children.OfType<Border>().Single();
+        _visiblePin.Visibility = Visibility.Visible;
+    }
+
+    private void Person_PointerExited(object sender, PointerRoutedEventArgs e) => HidePin();
+
+    private void HidePin()
+    {
+        if (_visiblePin is not null) _visiblePin.Visibility = Visibility.Collapsed;
+        _visiblePin = null;
+    }
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: Conversation person }) TogglePin(person);
+    }
+
+    private void TogglePin(Conversation person)
+    {
+        HidePin(); // the row is about to move away from the mouse
+        _store.SetPinned(person.Address, !person.Pinned);
+        Refresh();
+    }
+
+    /// <summary>Right-click, long press or the menu key on a person.</summary>
+    private void ConversationList_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
+    {
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null and not ListViewItem) element = VisualTreeHelper.GetParent(element);
+        if (element is not ListViewItem row || ConversationList.ItemFromContainer(row) is not ConversationItem item) return;
+        e.Handled = true;
+        var entry = new MenuFlyoutItem { Text = item.PinText, Icon = new FontIcon { Glyph = item.PinGlyph } };
+        entry.Click += (_, _) => TogglePin(item.Source);
+        var menu = new MenuFlyout { Items = { entry } };
+        if (e.TryGetPosition(row, out var position)) menu.ShowAt(row, position);
+        else menu.ShowAt(row); // opened from the keyboard
     }
 
     // ---- Conversation and drafts ----

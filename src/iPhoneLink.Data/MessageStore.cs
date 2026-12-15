@@ -21,7 +21,7 @@ public sealed record StoredMessage(long Id, string Conversation, string Address,
     public bool IsOutgoing => Status != MessageStatus.Received;
 }
 
-public sealed record Conversation(string Key, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo);
+public sealed record Conversation(string Key, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo, bool Pinned);
 
 public sealed record ContactEntry(string Key, string Number, string Name);
 
@@ -49,6 +49,7 @@ public sealed class MessageStore : IDisposable
             CREATE TABLE IF NOT EXISTS contacts(key TEXT NOT NULL, number TEXT NOT NULL, name TEXT NOT NULL, photo BLOB);
             CREATE INDEX IF NOT EXISTS ix_contacts ON contacts(key);
             CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, address TEXT NOT NULL, text TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pins(conversation TEXT PRIMARY KEY, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
         // Added after the first version: 1 = read here, but the phone has not been told yet.
@@ -152,7 +153,18 @@ public sealed class MessageStore : IDisposable
     public string GetDraft(string conversation) =>
         Scalar("SELECT text FROM drafts WHERE conversation = $key", ("$key", conversation)) as string ?? "";
 
-    /// <summary>Conversations, newest first, including those that only have a draft.</summary>
+    /// <summary>Pinned conversations stay at the top, sorted by name.</summary>
+    public void SetPinned(string address, bool pinned)
+    {
+        var key = KeyFor(address);
+        if (pinned) Execute("INSERT INTO pins(conversation, address) VALUES($key, $address) ON CONFLICT(conversation) DO NOTHING",
+            ("$key", key), ("$address", address));
+        else Execute("DELETE FROM pins WHERE conversation = $key", ("$key", key));
+    }
+
+    public bool IsPinned(string conversation) => Scalar("SELECT 1 FROM pins WHERE conversation = $key", ("$key", conversation)) is not null;
+
+    /// <summary>Pinned conversations first by name, then the others newest first, including those that only have a draft or a pin.</summary>
     public IReadOnlyList<Conversation> GetConversations(string search = "")
     {
         lock (_lock)
@@ -167,13 +179,17 @@ public sealed class MessageStore : IDisposable
                     SELECT conversation AS key, address, any_name, text, time, unread_count FROM latest WHERE n = 1
                     UNION ALL
                     SELECT conversation, address, NULL, '', NULL, 0 FROM drafts
-                    WHERE conversation NOT IN (SELECT conversation FROM messages)),
+                    WHERE conversation NOT IN (SELECT conversation FROM messages)
+                    UNION ALL
+                    SELECT conversation, address, NULL, '', NULL, 0 FROM pins
+                    WHERE conversation NOT IN (SELECT conversation FROM messages UNION SELECT conversation FROM drafts)),
                 titled AS (
                     SELECT r.*, COALESCE((SELECT name FROM contacts WHERE key = r.key AND name <> '' LIMIT 1), NULLIF(r.any_name, ''), r.address) AS title,
                            COALESCE((SELECT text FROM drafts WHERE conversation = r.key), '') AS draft,
-                           (SELECT photo FROM contacts WHERE key = r.key AND photo IS NOT NULL LIMIT 1) AS photo
+                           (SELECT photo FROM contacts WHERE key = r.key AND photo IS NOT NULL LIMIT 1) AS photo,
+                           EXISTS (SELECT 1 FROM pins WHERE conversation = r.key) AS pinned
                     FROM rows r)
-                SELECT key, address, title, text, time, unread_count, draft, photo FROM titled
+                SELECT key, address, title, text, time, unread_count, draft, photo, pinned FROM titled
                 WHERE $search = '' OR contains_ci(title, $search) OR contains_ci(address, $search)
                    OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = titled.key AND contains_ci(m.text, $search))
                 ORDER BY time IS NULL DESC, time DESC
@@ -183,8 +199,9 @@ public sealed class MessageStore : IDisposable
             while (r.Read())
                 list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                     r.IsDBNull(4) ? null : ToTime(r.GetInt64(4)), r.GetInt32(5), r.GetString(6),
-                    r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7)));
-            return list;
+                    r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7), r.GetBoolean(8)));
+            // Sorted here because SQLite does not know the order of Danish letters.
+            return [.. list.Where(x => x.Pinned).OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase), .. list.Where(x => !x.Pinned)];
         }
     }
 
@@ -206,14 +223,14 @@ public sealed class MessageStore : IDisposable
         }
     }
 
-    /// <summary>Moves existing messages and drafts to the keys they get with the right country.</summary>
+    /// <summary>Moves existing messages, drafts and pins to the keys they get with the right country.</summary>
     private void ChangeRegion(string region)
     {
         lock (_lock)
         {
             _region = region;
             using var transaction = _db.BeginTransaction();
-            foreach (var table in new[] { "messages", "drafts" })
+            foreach (var table in new[] { "messages", "drafts", "pins" })
             {
                 var addresses = new List<string>();
                 using (var c = Command($"SELECT DISTINCT address FROM {table}"))
@@ -222,6 +239,10 @@ public sealed class MessageStore : IDisposable
                 // OR IGNORE: if both spellings have a draft, neither is overwritten.
                 foreach (var address in addresses)
                     Execute($"UPDATE OR IGNORE {table} SET conversation = $key WHERE address = $address", ("$key", KeyFor(address)), ("$address", address));
+                // Two spellings of one person were both pinned: keep one.
+                if (table == "pins")
+                    foreach (var address in addresses)
+                        Execute("DELETE FROM pins WHERE address = $address AND conversation <> $key", ("$key", KeyFor(address)), ("$address", address));
             }
             SetMeta("region", region);
             transaction.Commit();
