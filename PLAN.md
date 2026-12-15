@@ -41,7 +41,7 @@
 **Fundament**
 - [x] Krypteret lokal database til beskeder, kontakter og kladder
 - [x] Samme person samles i én tråd, uanset hvordan nummeret er skrevet
-- [ ] Automatisk genforbindelse: bygget, består automatisk test, mangler prøve med rigtig iPhone
+- [x] Automatisk genforbindelse, når iPhonen er i nærheden igen
 - [x] Kladde gemmes ved hvert tastetryk og overlever afbrydelse og genstart
 - [x] Udgående kø: ingen tabte beskeder og ingen automatiske dobbeltafsendelser
 - [x] Automatiske tests af genforbindelse, kladder og kø
