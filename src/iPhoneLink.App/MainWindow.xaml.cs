@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
     private readonly TaskbarIcon _tray;
     private string? _address; // recipient of the open conversation
     private string? _key;
-    private bool _updatingList, _active, _quitting, _dragging;
+    private bool _updatingList, _active, _quitting, _dragging, _aboutOpen;
     private double _widthBeforeDrag;
     private int _refreshPending;
     private WindowPlacement? _placement;
@@ -89,6 +89,7 @@ public sealed partial class MainWindow : Window
                 Items =
                 {
                     new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
+                    new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
                     new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
                 }
             }
@@ -418,6 +419,33 @@ public sealed partial class MainWindow : Window
                     try { process.Kill(); }
                     catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _sync.Wake();
+    }
+
+    // ---- About ----
+
+    private void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
+
+    private async void ShowAbout()
+    {
+        if (_aboutOpen) return; // only one dialog can be open at a time
+        _aboutOpen = true;
+        try
+        {
+            await new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = "iPhoneLink",
+                Content = new TextBlock
+                {
+                    Text = $"Version {AppInfo.Version}\n\niPhone-beskeder på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true
+                },
+                CloseButtonText = "Luk",
+                DefaultButton = ContentDialogButton.Close
+            }.ShowAsync();
+        }
+        finally { _aboutOpen = false; }
     }
 
     // ---- Windows notifications ----

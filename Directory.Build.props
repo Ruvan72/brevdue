@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
+    <!-- Shown in the app under "Om iPhoneLink". -->
+    <Version>0.1.0</Version>
+    <Product>iPhoneLink</Product>
+    <Authors>Ruvan Fernando, Claude (Anthropic)</Authors>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

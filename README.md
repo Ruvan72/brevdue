@@ -73,12 +73,18 @@ dotnet run --project src/iPhoneLink.App -- --demo
 
 Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The app talks to the phone directly over Bluetooth and sends nothing to a server.
 
+## Authors
+
+Ruvan Fernando and Claude (Anthropic).
+
 ## Development
 
 ```powershell
 dotnet build
 dotnet test
 ```
+
+The version number is set in `Directory.Build.props`. The app shows it, with the commit it was built from, under **Om iPhoneLink**: the info button at the bottom left, or the tray icon's menu.
 
 Close iPhoneLink before building, because a running app locks its own files. The tests do not need a phone.
 

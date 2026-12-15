@@ -60,6 +60,7 @@
 - [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, består automatisk test, mangler prøve
 - [x] Læst på pc'en markeres som læst på iPhone
 - [ ] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc: bygget, foldning afprøvet, mangler prøve af træk og af at valget huskes
+- [x] "Om iPhoneLink" med versionsnummer og forfattere
 
 **Windows**
 - [ ] Notifikation med svarfelt: bygget, mangler prøve
