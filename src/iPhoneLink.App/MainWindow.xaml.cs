@@ -32,6 +32,8 @@ public sealed partial class MainWindow : Window
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
+    private LinkState _state;
+
     public event Action? QuitRequested;
 
     public MainWindow(MessageStore store, SyncService sync, bool demo)
@@ -92,7 +94,7 @@ public sealed partial class MainWindow : Window
         };
         _tray.ForceCreate();
 
-        // Sync events arrive on background threads. None of them touch the composer.
+        // Sync events arrive on background threads. None of them change the text in the composer.
         _sync.DataChanged += QueueRefresh;
         _sync.StateChanged += state => DispatcherQueue.TryEnqueue(() => ShowState(state));
         _sync.MessageArrived += message => DispatcherQueue.TryEnqueue(() => Notify(message));
@@ -102,7 +104,7 @@ public sealed partial class MainWindow : Window
             AppNotificationManager.Default.Register();
         }
 
-        ShowState(_sync.State);
+        ShowState(demo ? LinkState.Connected : _sync.State);
         Refresh();
         if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source.Address);
         else CloseConversation();
@@ -280,11 +282,9 @@ public sealed partial class MainWindow : Window
         HeaderAddress.Text = address;
         Header.Visibility = Visibility.Visible;
         RecipientBox.Visibility = Visibility.Collapsed;
-        var canReply = PhoneAddress.CanReply(address);
-        Composer.IsEnabled = SendButton.IsEnabled = canReply;
-        Composer.PlaceholderText = canReply ? "Skriv en besked" : "Denne afsender kan ikke besvares";
+        UpdateComposer();
         Refresh();
-        if (canReply) Composer.Focus(FocusState.Programmatic);
+        if (Composer.IsEnabled) Composer.Focus(FocusState.Programmatic);
     }
 
     private void CloseConversation()
@@ -292,9 +292,22 @@ public sealed partial class MainWindow : Window
         SaveDraft();
         (_address, _key) = (null, null);
         Composer.Text = "";
-        Composer.IsEnabled = SendButton.IsEnabled = false;
+        UpdateComposer();
         HeaderTitle.Text = HeaderAddress.Text = "";
         Refresh();
+    }
+
+    /// <summary>Without contact the text stays visible and can be copied, but not changed or sent.</summary>
+    private void UpdateComposer()
+    {
+        var connected = _state == LinkState.Connected;
+        var canReply = _address is not null && PhoneAddress.CanReply(_address);
+        Composer.IsEnabled = canReply;
+        Composer.IsReadOnly = !connected;
+        Composer.Opacity = connected ? 1 : 0.6;
+        SendButton.IsEnabled = canReply && connected;
+        Composer.PlaceholderText = _address is not null && !canReply ? "Denne afsender kan ikke besvares"
+            : connected ? "Skriv en besked" : "Du kan skrive, når der er kontakt til iPhonen";
     }
 
     private void SaveDraft()
@@ -318,7 +331,7 @@ public sealed partial class MainWindow : Window
     private void Send()
     {
         var text = Composer.Text.Replace('\r', '\n').Trim();
-        if (_address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
+        if (_state != LinkState.Connected || _address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
         _sync.Send(_address, text); // stored before the field is cleared
         Composer.Text = "";
     }
@@ -364,6 +377,8 @@ public sealed partial class MainWindow : Window
 
     private void ShowState(LinkState state)
     {
+        _state = state;
+        UpdateComposer();
         (StatusText.Text, var color) = state switch
         {
             LinkState.Connected => ("Forbundet til iPhone", Colors.SeaGreen),
@@ -371,17 +386,19 @@ public sealed partial class MainWindow : Window
             LinkState.Busy => ("Forbindelsen er optaget", Colors.OrangeRed),
             LinkState.PhoneNotFound => ("Ingen iPhone parret", Colors.OrangeRed),
             LinkState.AccessMissing => ("iPhone mangler tilladelse", Colors.OrangeRed),
-            _ => ("Ikke forbundet. Prøver igen...", Colors.Orange)
+            _ => ("Ingen kontakt til iPhonen", Colors.OrangeRed)
         };
         StatusDot.Fill = new SolidColorBrush(color);
         _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}";
 
+        if (state == LinkState.Connecting) return; // a banner stays until the outcome is known
         HelpBar.Severity = InfoBarSeverity.Warning;
         (HelpBar.Title, HelpBar.Message, HelpButton.Content) = state switch
         {
             LinkState.Busy => ("Et andet program bruger forbindelsen", "Det er som regel Microsoft Phone Link. Luk det for at bruge iPhoneLink.", "Luk Phone Link"),
             LinkState.PhoneNotFound => ("Par din iPhone", "1) Åbn Bluetooth på iPhonen. 2) Vælg Tilføj enhed i Windows, og vælg din iPhone. 3) Godkend koden på begge.", "Åbn Bluetooth"),
             LinkState.AccessMissing => ("Giv adgang på iPhonen", "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til.", "Prøv igen"),
+            LinkState.OutOfReach or LinkState.Disconnected => ("Ingen kontakt til iPhonen", "Tjek, at iPhonen er i nærheden, og at Bluetooth er slået til. Appen forbinder selv igen. Det, du har skrevet, er gemt.", "Prøv igen"),
             _ => ("", "", "")
         };
         HelpBar.IsOpen = HelpBar.Title != "";

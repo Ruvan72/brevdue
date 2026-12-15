@@ -3,6 +3,9 @@ namespace iPhoneLink.Core;
 /// <summary>No paired phone was found.</summary>
 public sealed class PhoneNotFoundException() : IOException("No paired phone was found.");
 
+/// <summary>The phone is paired but does not answer: out of range, switched off, or its Bluetooth is off.</summary>
+public sealed class PhoneOutOfReachException() : IOException("The phone does not answer.");
+
 /// <summary>The phone is in reach but does not share its messages or contacts with this PC.</summary>
 public sealed class PhoneAccessException() : IOException("The phone does not offer this service to the PC.");
 

@@ -21,6 +21,7 @@ public sealed class SyncTests : IDisposable
         public HashSet<string> ReadHandles { get; } = [];
         public List<string> Sent { get; } = [];
         public bool Reachable { get; set; } = true;
+        public Exception? Refusal { get; set; }
         public bool CutDuringSend { get; set; }
         public event Action? MessagesChanged;
 
@@ -31,6 +32,7 @@ public sealed class SyncTests : IDisposable
 
         public async Task<Stream> OpenMessagesAsync(CancellationToken ct)
         {
+            if (Refusal is not null) throw Refusal;
             if (!Reachable) throw new IOException("out of range");
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -105,6 +107,24 @@ public sealed class SyncTests : IDisposable
         }
         using var reopened = Open();
         Assert.Equal("Jeg er ved at skrive", reopened.GetConversations().Single().Draft);
+    }
+
+    [Fact]
+    public async Task Phone_that_is_away_is_not_reported_as_missing_access_and_reconnects()
+    {
+        var phone = new FakeGateway { Refusal = new PhoneOutOfReachException() };
+        using var store = Open();
+        var sync = new SyncService(phone, store);
+        var states = new List<LinkState>();
+        sync.StateChanged += states.Add;
+        var run = sync.RunAsync(_stop.Token);
+        await Until(() => sync.State == LinkState.OutOfReach);
+        phone.Refusal = null;
+        sync.Wake();
+        await Until(() => sync.State == LinkState.Connected);
+        Assert.Equal([LinkState.OutOfReach, LinkState.Connected], states);
+        _stop.Cancel();
+        await run;
     }
 
     [Fact]

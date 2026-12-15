@@ -51,8 +51,9 @@ public static class PhoneConnector
         using var device = await OpenAsync(deviceId);
         var result = await device.GetRfcommServicesForIdAsync(serviceId, BluetoothCacheMode.Uncached).AsTask(ct);
         if (result.Error != BluetoothError.Success) throw new IOException($"Service lookup failed: {result.Error}.");
+        // Windows reports success with no services when the phone is away, so an empty answer alone says nothing about access.
         using var service = result.Services.FirstOrDefault()
-            ?? throw new PhoneAccessException();
+            ?? throw (device.ConnectionStatus == BluetoothConnectionStatus.Connected ? new PhoneAccessException() : new PhoneOutOfReachException());
         var socket = new StreamSocket();
         try
         {

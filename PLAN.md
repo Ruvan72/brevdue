@@ -6,6 +6,7 @@
 - Brugeren skal kun have en Windows-pc og en iPhone, ingen Mac.
 - **En besked, man er ved at skrive, må aldrig gå tabt**, heller ikke når forbindelsen ryger eller appen genstarter.
 - Forbindelsen skal genoprette sig selv uden at forstyrre det, man er i gang med.
+- Uden kontakt til iPhonen viser appen et banner, og skrivefeltet er skrivebeskyttet. Teksten bliver stående.
 - Modtagne billeder kan ikke hentes over Bluetooth. Appen viser "Billede modtaget, åbn på iPhone". Accepteret 2026-12-15.
 
 ## Skærmbillede

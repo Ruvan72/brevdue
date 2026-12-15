@@ -7,7 +7,7 @@ using iPhoneLink.Core.Pbap;
 
 namespace iPhoneLink.Data;
 
-public enum LinkState { Connecting, Connected, PhoneNotFound, AccessMissing, Busy, Disconnected }
+public enum LinkState { Connecting, Connected, PhoneNotFound, OutOfReach, AccessMissing, Busy, Disconnected }
 
 /// <summary>
 /// Keeps the store in step with the phone and reconnects by itself.
@@ -59,13 +59,14 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
             {
                 try
                 {
-                    // Keep showing the help text while retrying, instead of flickering.
+                    // Otherwise keep showing the state while retrying, instead of flickering.
                     if (State is LinkState.Connected or LinkState.Disconnected) SetState(LinkState.Connecting);
                     await RunSessionAsync(() => failures = 0, ct);
                 }
                 catch (Exception) when (ct.IsCancellationRequested) { return; }
                 catch (PhoneBusyException) { SetState(LinkState.Busy); }
                 catch (PhoneAccessException) { SetState(LinkState.AccessMissing); }
+                catch (PhoneOutOfReachException) { SetState(LinkState.OutOfReach); }
                 catch (PhoneNotFoundException) { SetState(LinkState.PhoneNotFound); }
                 catch (Exception) { SetState(LinkState.Disconnected); } // any link error: start over
                 ExpireQueue();
