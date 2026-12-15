@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using iPhoneLink.Bluetooth;
 using iPhoneLink.Data;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppNotifications;
 
 namespace iPhoneLink.App;
 
@@ -27,11 +29,8 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var arguments = Environment.GetCommandLineArgs();
-        if (arguments.Contains("--quit"))
-        {
-            QuitRunningApp();
-            Environment.Exit(0);
-        }
+        if (arguments.Contains("--uninstall"))
+            Environment.Exit(Uninstall(deleteData: arguments.Contains("--delete-data")) ? 0 : 1);
         var demo = arguments.Contains("--demo");
         var background = arguments.Contains(BackgroundArgument); // started with Windows: stay in the tray
         if (!demo)
@@ -58,7 +57,7 @@ public partial class App : Application
                 gateway.Dispose();
                 Environment.Exit(0);
             };
-            if (!background) _window.Activate();
+            if (!background) _window.ShowWindow();
             if (demo) return;
             _ = Task.Run(() => sync.RunAsync(_stop.Token));
             ThreadPool.RegisterWaitForSingleObject(_showSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.ShowWindow), null, -1, false);
@@ -72,16 +71,45 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Used by the uninstaller. Gives the running app a moment to save and close.</summary>
-    private static void QuitRunningApp()
+    /// <summary>Called by the uninstaller before it removes the program. Returns false if some of the user's data is still there.</summary>
+    private static bool Uninstall(bool deleteData)
     {
-        if (!EventWaitHandle.TryOpenExisting(QuitSignal, out var quit)) return;
-        using (quit) quit.Set();
-        for (var i = 0; i < 50 && EventWaitHandle.TryOpenExisting(ShowSignal, out var running); i++)
+        CloseRunningApps(alsoOtherCopies: deleteData);
+        try { AppNotificationManager.Default.UnregisterAll(); }
+        catch (Exception) { } // never registered, or notifications are not available
+        return !deleteData || DeleteData();
+    }
+
+    /// <summary>Asks the running app to save and close, and ends it if it does not. Copies in other folders use the same data.</summary>
+    private static void CloseRunningApps(bool alsoOtherCopies)
+    {
+        if (EventWaitHandle.TryOpenExisting(QuitSignal, out var quit))
+            using (quit) quit.Set();
+        using var self = Process.GetCurrentProcess();
+        foreach (var process in Process.GetProcessesByName(self.ProcessName))
+            using (process)
+                try
+                {
+                    if (process.Id == self.Id) continue;
+                    if (!alsoOtherCopies && !string.Equals(process.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (process.WaitForExit(5000)) continue;
+                    process.Kill(); // drafts are saved at every keystroke
+                    process.WaitForExit(5000);
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // already closed, or another user's
+    }
+
+    /// <summary>The database goes first: if it is locked, the key must stay, or the app could never open it again.</summary>
+    private static bool DeleteData()
+    {
+        try
         {
-            running.Dispose();
-            Thread.Sleep(100);
+            if (!Directory.Exists(Folder)) return true;
+            foreach (var file in new[] { "messages.db", "messages.db-wal", "messages.db-shm" }) File.Delete(Path.Combine(Folder, file));
+            Directory.Delete(Folder, recursive: true);
+            return true;
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The database key is random and can only be unlocked by this Windows user.</summary>

@@ -27,7 +27,8 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool
         };
     }
 
-    /// <summary>Returns false if the stored position is on a screen that is no longer connected.</summary>
+    /// <summary>Returns false if the stored position is on a screen that is no longer connected.
+    /// Does not maximize, because that would also show the window.</summary>
     public bool Apply(AppWindow window)
     {
         var bounds = new RectInt32(X, Y, Width, Height);
@@ -41,7 +42,6 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool
         // Moving first lets Windows switch to the target screen's scaling before the size is set.
         window.Move(new(bounds.X, bounds.Y));
         window.MoveAndResize(bounds);
-        if (Maximized && window.Presenter is OverlappedPresenter presenter) presenter.Maximize();
         return true;
     }
 }

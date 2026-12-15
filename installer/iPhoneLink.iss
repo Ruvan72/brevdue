@@ -1,4 +1,4 @@
-; Built by: dotnet publish src/iPhoneLink.App -c Release -p:Installer=true
+﻿; Built by: dotnet publish src/iPhoneLink.App -c Release -p:Installer=true
 ; Installs for the current user only, so it needs no administrator rights.
 
 [Setup]
@@ -30,6 +30,13 @@ Name: "da"; MessagesFile: "compiler:Languages\Danish.isl"
 ; Only asked the first time. After that the choice is made in the app, and an update must not change it.
 Name: "autostart"; Description: "Start iPhoneLink, når jeg logger på Windows"; Check: IsFirstInstall
 
+[InstallDelete]
+; Program files that a newer version no longer uses. Only known types, so nothing else in the folder is touched.
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.winmd"
+Type: files; Name: "{app}\*.pri"
+Type: files; Name: "{app}\*.json"
+
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -42,12 +49,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "iPhoneLink"; Flags: deletevalue dontcreatekey; Tasks: autostart
 ; The app may have written the value itself, so it is always removed when uninstalling.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "iPhoneLink"; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "iPhoneLink"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\iPhoneLink.exe"; Description: "Åbn iPhoneLink"; Flags: postinstall nowait skipifsilent
-
-[UninstallRun]
-Filename: "{app}\iPhoneLink.exe"; Parameters: "--quit"; RunOnceId: "Quit"
 
 [Code]
 function IsFirstInstall: Boolean;
@@ -56,11 +61,22 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Parameters: String;
+  ResultCode: Integer;
 begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Parameters := '--uninstall';
   { Messages are only deleted when the user says so. A silent uninstall keeps them. }
-  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  if not UninstallSilent then
     if MsgBox('Vil du også slette dine beskeder, kladder og kontakter fra denne pc?' + #13#10#13#10 +
       'Vælg Nej, hvis du vil installere iPhoneLink igen senere. Beskederne på iPhonen bliver ikke rørt.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      DelTree(ExpandConstant('{localappdata}\iPhoneLink'), True, True, True);
+      Parameters := Parameters + ' --delete-data';
+  { The app closes itself and cleans up while its files are still there. }
+  if not Exec(ExpandConstant('{app}\iPhoneLink.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    ResultCode := 1;
+  if (ResultCode <> 0) and (Pos('--delete-data', Parameters) > 0) then
+    MsgBox('Dine beskeder kunne ikke slettes helt. Slet selv denne mappe, når afinstallationen er færdig:' + #13#10#13#10 +
+      ExpandConstant('{localappdata}\iPhoneLink'), mbError, MB_OK);
 end;

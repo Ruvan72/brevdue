@@ -7,6 +7,7 @@ using iPhoneLink.Bluetooth;
 using iPhoneLink.Data;
 using Microsoft.UI;
 using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -29,7 +30,7 @@ public sealed partial class MainWindow : Window
     private readonly TaskbarIcon _tray;
     private string? _address; // recipient of the open conversation
     private string? _key;
-    private bool _updatingList, _active, _quitting, _dragging, _dialogOpen, _setupOffered, _contactsHelpClosed;
+    private bool _updatingList, _active, _quitting, _dragging, _dialogOpen, _setupOffered, _contactsHelpClosed, _maximizeWhenShown;
     private double _widthBeforeDrag;
     private Border? _visiblePin;
     private int _refreshPending;
@@ -50,7 +51,8 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
         AppWindow.SetIcon(icon);
         _placement = WindowPlacement.Parse(_store.GetMeta("window"));
-        if (_placement?.Apply(AppWindow) != true)
+        if (_placement?.Apply(AppWindow) == true) _maximizeWhenShown = _placement.Maximized;
+        else
         {
             var scale = GetScale();
             AppWindow.Resize(new((int)(1040 * scale), (int)(720 * scale)));
@@ -82,13 +84,16 @@ public sealed partial class MainWindow : Window
         };
 
         var autostart = new ToggleMenuFlyoutItem { Text = "Start med Windows", IsChecked = Autostart.IsEnabled };
-        autostart.Command = new Command(() => Autostart.IsEnabled = !Autostart.IsEnabled);
-        Autostart.Changed += () => autostart.IsChecked = Autostart.IsEnabled;
+        // Does the opposite of what the menu showed, even if the setting has been changed in Windows since.
+        autostart.Command = new Command(() => Autostart.IsEnabled = !autostart.IsChecked);
+        void ShowAutostart() => autostart.IsChecked = Autostart.IsEnabled;
+        Autostart.Changed += ShowAutostart;
         _tray = new TaskbarIcon
         {
             ToolTipText = "iPhoneLink",
             Icon = new System.Drawing.Icon(icon),
             LeftClickCommand = new Command(ShowWindow),
+            RightClickCommand = new Command(ShowAutostart), // runs just before the menu opens
             NoLeftClickDelay = true,
             ContextFlyout = new MenuFlyout
             {
@@ -102,7 +107,7 @@ public sealed partial class MainWindow : Window
                 }
             }
         };
-        _tray.ForceCreate();
+        CreateTrayIcon();
 
         // Sync events arrive on background threads. None of them change the text in the composer.
         _sync.DataChanged += QueueRefresh;
@@ -122,8 +127,21 @@ public sealed partial class MainWindow : Window
         else CloseConversation();
     }
 
+    /// <summary>The taskbar may not be ready yet when the app starts with Windows, so it keeps trying.</summary>
+    private async void CreateTrayIcon()
+    {
+        while (!_quitting)
+        {
+            // Efficiency mode would give the whole app the lowest priority, also while the window is open.
+            try { _tray.ForceCreate(enablesEfficiencyMode: false); return; }
+            catch (InvalidOperationException) { await Task.Delay(TimeSpan.FromSeconds(3)); }
+        }
+    }
+
     public void ShowWindow()
     {
+        if (_maximizeWhenShown && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
+        _maximizeWhenShown = false;
         AppWindow.Show();
         this.SetForegroundWindow();
         Activate();
@@ -452,7 +470,8 @@ public sealed partial class MainWindow : Window
             _ => ("Ingen kontakt til iPhonen", Colors.OrangeRed)
         };
         StatusDot.Fill = new SolidColorBrush(color);
-        _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}";
+        try { _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}"; }
+        catch (InvalidOperationException) { } // the taskbar is restarting
 
         if (state == LinkState.Connecting) return; // a banner stays until the outcome is known
         // Only a hint, as messages work without contacts, so it can be closed.
@@ -506,7 +525,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens the guide by itself once per start, until the app has been connected to a phone.</summary>
     private void OfferSetup()
     {
-        if (_setupOffered || Root.XamlRoot is null || !AppWindow.IsVisible || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
+        if (_setupOffered || _dialogOpen || Root.XamlRoot is null || !AppWindow.IsVisible || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
         _setupOffered = true;
         ShowSetup();
     }
@@ -519,8 +538,17 @@ public sealed partial class MainWindow : Window
     {
         if (_dialogOpen) return; // only one dialog can be open at a time
         _dialogOpen = true;
-        dialog.XamlRoot = Root.XamlRoot;
-        try { await dialog.ShowAsync(); }
+        try
+        {
+            if (Root.XamlRoot is null) // the window is being shown for the first time
+            {
+                var loaded = new TaskCompletionSource();
+                Root.Loaded += (_, _) => loaded.TrySetResult();
+                await loaded.Task;
+            }
+            dialog.XamlRoot = Root.XamlRoot;
+            await dialog.ShowAsync();
+        }
         finally { _dialogOpen = false; }
     }
 
