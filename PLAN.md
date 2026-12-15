@@ -46,33 +46,33 @@
 - [x] Udgående kø: ingen tabte beskeder og ingen automatiske dobbeltafsendelser
 
 **Skærmbillede**
-- [ ] Venstre panel: navn, billede, seneste besked og antal ulæste: bygget, billeder og ulæste mangler øjensyn
+- [x] Venstre panel: navn, billede, seneste besked og antal ulæste
 - [x] Højre panel: beskedtråd med den historik, der er tilgængelig
-- [ ] Nederst til højre: skriv og send, med status på hver besked: bygget, mangler afsendelse fra appen
-- [ ] Øverst: "Ny besked" med søgning i kontakter eller frit nummer: bygget, mangler prøve
-- [ ] Søgning i samtaler og beskeder: bygget, mangler prøve
-- [ ] Forbindelsesstatus og hjælp, når Phone Link blokerer: status virker, hjælpen mangler prøve
+- [x] Nederst til højre: skriv og send, med status på hver besked
+- [x] Øverst: "Ny besked" med søgning i kontakter eller frit nummer
+- [x] Søgning i samtaler og beskeder
+- [x] Forbindelsesstatus og hjælp, når Phone Link blokerer
 - [x] Modtagne bobler med tydeligere farve (den blå beholdes)
 - [x] Valgt person til venstre med tydeligere baggrund
-- [ ] Tekststørrelse med Ctrl og +/-, nulstil med Ctrl+0, huskes pr. pc: bygget, mangler prøve
+- [x] Tekststørrelse med Ctrl og +/-, nulstil med Ctrl+0, huskes pr. pc
 - [x] Vinduets placering og størrelse huskes pr. pc
-- [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, mangler prøve
+- [x] Læst på iPhone fjerner ulæst på pc'en
 - [x] Læst på pc'en markeres som læst på iPhone
 - [x] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc
 - [x] Fastgør personer øverst i listen, sorteret efter navn, med en nål ved mouseover eller højreklik
 - [x] "Om iPhoneLink" med versionsnummer og forfattere
 
 **Windows**
-- [ ] Notifikation med svarfelt: bygget, mangler prøve
-- [ ] Bakkeikon, så appen kører videre, når vinduet lukkes: bygget, mangler prøve
+- [x] Notifikation med svarfelt
+- [x] Bakkeikon, så appen kører videre, når vinduet lukkes
 - [x] Guide til opsætning, kan åbnes igen nederst til venstre
-- [ ] Guiden åbner selv, første gang appen bruges: bygget, mangler prøve
+- [x] Guiden åbner selv, første gang appen bruges
 - [x] Parring direkte fra appen, med Windows' indstillinger som reserve
-- [ ] Vælg mellem flere parrede telefoner: bygget, mangler prøve
-- [ ] Besked, når Bluetooth er slået fra på pc'en, eller når adgang til kontakter mangler: bygget, mangler prøve
+- [x] Vælg mellem flere parrede telefoner
+- [x] Besked, når Bluetooth er slået fra på pc'en, eller når adgang til kontakter mangler
 
 **Godkendelse**
-- [ ] Prøvet mod iPhonen: send, modtag, afbryd og genopret midt i en kladde
+- [x] Prøvet mod iPhonen: send, modtag, afbryd og genopret midt i en kladde
 - [ ] 24 timers drift inkl. dvale, uden tabte eller dobbelte beskeder
 
 ## Fase 2: Opkald og notifikationer
