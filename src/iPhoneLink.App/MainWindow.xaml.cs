@@ -1,0 +1,456 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Input;
+using H.NotifyIcon;
+using iPhoneLink.Data;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
+using Windows.System;
+
+namespace iPhoneLink.App;
+
+public sealed record ContactSuggestion(string Name, string Number);
+
+public sealed partial class MainWindow : Window
+{
+    private readonly MessageStore _store;
+    private readonly SyncService _sync;
+    private readonly ObservableCollection<ConversationItem> _conversations = [];
+    private readonly ObservableCollection<MessageItem> _messages = [];
+    private readonly TaskbarIcon _tray;
+    private string? _address; // recipient of the open conversation
+    private string? _key;
+    private bool _updatingList, _active, _quitting, _dragging;
+    private int _refreshPending;
+    private WindowPlacement? _placement;
+    private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
+    public event Action? QuitRequested;
+
+    public MainWindow(MessageStore store, SyncService sync, bool demo)
+    {
+        (_store, _sync) = (store, sync);
+        InitializeComponent();
+        ConversationList.ItemsSource = _conversations;
+        MessageList.ItemsSource = _messages;
+
+        var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        AppWindow.SetIcon(icon);
+        _placement = WindowPlacement.Parse(_store.GetMeta("window"));
+        if (_placement?.Apply(AppWindow) != true)
+        {
+            var scale = GetScale();
+            AppWindow.Resize(new((int)(1040 * scale), (int)(720 * scale)));
+        }
+        if (double.TryParse(_store.GetMeta("textsize"), CultureInfo.InvariantCulture, out var size)) TextSizes.Current.Set(size);
+        _ = double.TryParse(_store.GetMeta("panelwidth"), CultureInfo.InvariantCulture, out var panel);
+        SidePanel.Current.Set(panel > 0 ? panel : SidePanel.DefaultWidth, _store.GetMeta("panelcompact") == "1");
+        ApplyPanel();
+        _savePlacement.Tick += (_, _) => SavePlacement();
+        AppWindow.Changed += (_, e) =>
+        {
+            // Wait until dragging has stopped.
+            if (!e.DidPositionChange && !e.DidSizeChange && !e.DidPresenterChange) return;
+            _savePlacement.Stop();
+            _savePlacement.Start();
+        };
+        Activated += (_, e) =>
+        {
+            _active = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (_active) Refresh(); // marks the open conversation as read
+        };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (_quitting) return;
+            e.Cancel = true; // keep receiving in the background
+            _active = false;
+            SavePlacement();
+            AppWindow.Hide();
+        };
+
+        _tray = new TaskbarIcon
+        {
+            ToolTipText = "iPhoneLink",
+            Icon = new System.Drawing.Icon(icon),
+            LeftClickCommand = new Command(ShowWindow),
+            NoLeftClickDelay = true,
+            ContextFlyout = new MenuFlyout
+            {
+                Items =
+                {
+                    new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
+                    new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
+                }
+            }
+        };
+        _tray.ForceCreate();
+
+        // Sync events arrive on background threads. None of them touch the composer.
+        _sync.DataChanged += QueueRefresh;
+        _sync.StateChanged += state => DispatcherQueue.TryEnqueue(() => ShowState(state));
+        _sync.MessageArrived += message => DispatcherQueue.TryEnqueue(() => Notify(message));
+        if (!demo)
+        {
+            AppNotificationManager.Default.NotificationInvoked += (_, e) => DispatcherQueue.TryEnqueue(() => OnNotification(e));
+            AppNotificationManager.Default.Register();
+        }
+
+        ShowState(_sync.State);
+        Refresh();
+        if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source.Address);
+        else CloseConversation();
+    }
+
+    public void ShowWindow()
+    {
+        AppWindow.Show();
+        this.SetForegroundWindow();
+        Activate();
+    }
+
+    private void Quit()
+    {
+        _quitting = true;
+        SaveDraft();
+        SavePlacement();
+        _tray.Dispose();
+        try { AppNotificationManager.Default.Unregister(); } catch (Exception) { /* not registered in demo mode */ }
+        QuitRequested?.Invoke();
+    }
+
+    private void SavePlacement()
+    {
+        _savePlacement.Stop();
+        var placement = WindowPlacement.Read(AppWindow, _placement);
+        if (placement is null || placement == _placement) return;
+        _placement = placement;
+        _store.SetMeta("window", placement.ToJson());
+    }
+
+    // ---- Left panel ----
+
+    private void ApplyPanel()
+    {
+        var compact = SidePanel.Current.IsCompact;
+        SideColumn.Width = new(SidePanel.Current.Width);
+        // Too narrow for both buttons side by side.
+        Grid.SetColumnSpan(ToggleButton, compact ? 2 : 1);
+        Grid.SetRow(NewButton, compact ? 1 : 0);
+        Grid.SetColumn(NewButton, compact ? 0 : 1);
+        Grid.SetColumnSpan(NewButton, compact ? 2 : 1);
+    }
+
+    private void SavePanel()
+    {
+        _store.SetMeta("panelwidth", SidePanel.Current.ExpandedWidth.ToString(CultureInfo.InvariantCulture));
+        _store.SetMeta("panelcompact", SidePanel.Current.IsCompact ? "1" : "0");
+    }
+
+    private void TogglePanel()
+    {
+        // A hidden search box must not keep filtering the list.
+        if (!SidePanel.Current.IsCompact) SearchBox.Text = "";
+        SidePanel.Current.Set(SidePanel.Current.ExpandedWidth, !SidePanel.Current.IsCompact);
+        ApplyPanel();
+        SavePanel();
+    }
+
+    private void TogglePanel_Click(object sender, RoutedEventArgs e) => TogglePanel();
+    private void Splitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => TogglePanel();
+
+    private void Splitter_PointerPressed(object sender, PointerRoutedEventArgs e) => _dragging = Splitter.CapturePointer(e.Pointer);
+
+    private void Splitter_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) return;
+        // Leave room for the conversation.
+        SidePanel.Current.DragTo(Math.Min(e.GetCurrentPoint(Root).Position.X, Root.ActualWidth - 360));
+        if (SidePanel.Current.IsCompact && SearchBox.Text != "") SearchBox.Text = "";
+        ApplyPanel();
+    }
+
+    private void Splitter_PointerReleased(object sender, PointerRoutedEventArgs e) => Splitter.ReleasePointerCapture(e.Pointer);
+
+    private void Splitter_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragging) SavePanel();
+        _dragging = false;
+    }
+
+    private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // AltGr counts as Ctrl+Alt and is used for typing characters, so Alt must not be down.
+        if (!IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) return;
+        const int oemPlus = 187, oemMinus = 189;
+        double? size = (int)e.Key switch
+        {
+            oemPlus or (int)VirtualKey.Add => TextSizes.Current.Body + 1,
+            oemMinus or (int)VirtualKey.Subtract => TextSizes.Current.Body - 1,
+            (int)VirtualKey.Number0 or (int)VirtualKey.NumberPad0 => TextSizes.Default,
+            _ => null
+        };
+        if (size is null) return;
+        e.Handled = true;
+        TextSizes.Current.Set(size.Value);
+        _store.SetMeta("textsize", TextSizes.Current.Body.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static bool IsDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    // ---- Lists ----
+
+    private void QueueRefresh()
+    {
+        // Many changes in a row give a single refresh.
+        if (Interlocked.Exchange(ref _refreshPending, 1) == 0)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                Refresh();
+            });
+    }
+
+    private void Refresh()
+    {
+        if (_address is not null)
+        {
+            // Learning the country from the contacts can change the key.
+            _key = _store.KeyFor(_address);
+            if (_active && _store.MarkRead(_key)) _sync.Wake();
+            HeaderTitle.Text = _store.GetTitle(_address);
+        }
+
+        var items = _store.GetConversations(SearchBox.Text).Select(c => new ConversationItem(c)).ToList();
+        _updatingList = true;
+        Merge(_conversations, items, (a, b) => a.Key == b.Key, (a, b) => a.SameAs(b));
+        ConversationList.SelectedItem = _conversations.FirstOrDefault(c => c.Key == _key);
+        _updatingList = false;
+
+        var messages = _key is null ? [] : _store.GetMessages(_key).Select(m => new MessageItem(m)).ToList();
+        var lastId = _messages.LastOrDefault()?.Id;
+        Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Source == b.Source && a.Info == b.Info);
+        if (_messages.Count > 0 && _messages[^1].Id != lastId) MessageList.ScrollIntoView(_messages[^1]);
+        EmptyText.Visibility = _address is null && RecipientBox.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Changes only what differs, so scrolling and selection stay put.</summary>
+    private static void Merge<T>(ObservableCollection<T> target, List<T> source, Func<T, T, bool> sameItem, Func<T, T, bool> unchanged)
+    {
+        for (var i = 0; i < source.Count; i++)
+        {
+            var found = -1;
+            for (var j = i; j < target.Count && found < 0; j++)
+                if (sameItem(target[j], source[i])) found = j;
+            if (found < 0) target.Insert(i, source[i]);
+            else
+            {
+                if (found != i) target.Move(found, i);
+                if (!unchanged(target[i], source[i])) target[i] = source[i];
+            }
+        }
+        while (target.Count > source.Count) target.RemoveAt(target.Count - 1);
+    }
+
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Refresh();
+
+    private void ConversationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatingList && ConversationList.SelectedItem is ConversationItem item && item.Key != _key)
+            OpenConversation(item.Source.Address);
+    }
+
+    // ---- Conversation and drafts ----
+
+    private void OpenConversation(string address)
+    {
+        SaveDraft(); // of the conversation being left
+        _address = address;
+        _key = _store.KeyFor(address);
+        _messages.Clear();
+        Composer.Text = _store.GetDraft(_key);
+        Composer.Select(Composer.Text.Length, 0);
+        HeaderAddress.Text = address;
+        Header.Visibility = Visibility.Visible;
+        RecipientBox.Visibility = Visibility.Collapsed;
+        var canReply = PhoneAddress.CanReply(address);
+        Composer.IsEnabled = SendButton.IsEnabled = canReply;
+        Composer.PlaceholderText = canReply ? "Skriv en besked" : "Denne afsender kan ikke besvares";
+        Refresh();
+        if (canReply) Composer.Focus(FocusState.Programmatic);
+    }
+
+    private void CloseConversation()
+    {
+        SaveDraft();
+        (_address, _key) = (null, null);
+        Composer.Text = "";
+        Composer.IsEnabled = SendButton.IsEnabled = false;
+        HeaderTitle.Text = HeaderAddress.Text = "";
+        Refresh();
+    }
+
+    private void SaveDraft()
+    {
+        if (_address is not null) _store.SaveDraft(_address, Composer.Text.Replace('\r', '\n'));
+    }
+
+    // Saved at every keystroke, so neither a lost link nor a crash can cost the user any text.
+    private void Composer_TextChanged(object sender, TextChangedEventArgs e) => SaveDraft();
+
+    private void Composer_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        if (IsDown(VirtualKey.Shift)) return; // new line
+        e.Handled = true;
+        Send();
+    }
+
+    private void Send_Click(object sender, RoutedEventArgs e) => Send();
+
+    private void Send()
+    {
+        var text = Composer.Text.Replace('\r', '\n').Trim();
+        if (_address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
+        _sync.Send(_address, text); // stored before the field is cleared
+        Composer.Text = "";
+    }
+
+    private void Retry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: long id }) _sync.Retry(id);
+    }
+
+    // ---- New message ----
+
+    private void NewMessage_Click(object sender, RoutedEventArgs e)
+    {
+        RecipientBox.Text = "";
+        RecipientBox.ItemsSource = null;
+        Header.Visibility = Visibility.Collapsed;
+        RecipientBox.Visibility = Visibility.Visible;
+        CloseConversation();
+        // The field was hidden until now and cannot take focus before it has been laid out and the click is finished.
+        RecipientBox.UpdateLayout();
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => RecipientBox.Focus(FocusState.Keyboard));
+    }
+
+    private void RecipientBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) sender.ItemsSource = Suggest(sender.Text);
+    }
+
+    private void RecipientBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var text = args.QueryText.Trim();
+        if (args.ChosenSuggestion is ContactSuggestion chosen) OpenConversation(chosen.Number);
+        else if (text.Count(char.IsAsciiDigit) >= 3 && !text.Any(char.IsLetter) || text.Contains('@')) OpenConversation(text);
+        // A name is only accepted when it is unambiguous; otherwise the user picks from the list.
+        else if (Suggest(text) is { Count: 1 } only) OpenConversation(only[0].Number);
+        else sender.IsSuggestionListOpen = true;
+    }
+
+    private List<ContactSuggestion> Suggest(string text) =>
+        text.Trim().Length == 0 ? [] : [.. _store.FindContacts(text).Select(c => new ContactSuggestion(c.Name, c.Number))];
+
+    // ---- Connection ----
+
+    private void ShowState(LinkState state)
+    {
+        (StatusText.Text, var color) = state switch
+        {
+            LinkState.Connected => ("Forbundet til iPhone", Colors.SeaGreen),
+            LinkState.Connecting => ("Forbinder...", Colors.Orange),
+            LinkState.Busy => ("Forbindelsen er optaget", Colors.OrangeRed),
+            LinkState.PhoneNotFound => ("Ingen iPhone parret", Colors.OrangeRed),
+            LinkState.AccessMissing => ("iPhone mangler tilladelse", Colors.OrangeRed),
+            _ => ("Ikke forbundet. Prøver igen...", Colors.Orange)
+        };
+        StatusDot.Fill = new SolidColorBrush(color);
+        _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}";
+
+        HelpBar.Severity = InfoBarSeverity.Warning;
+        (HelpBar.Title, HelpBar.Message, HelpButton.Content) = state switch
+        {
+            LinkState.Busy => ("Et andet program bruger forbindelsen", "Det er som regel Microsoft Phone Link. Luk det for at bruge iPhoneLink.", "Luk Phone Link"),
+            LinkState.PhoneNotFound => ("Par din iPhone", "1) Åbn Bluetooth på iPhonen. 2) Vælg Tilføj enhed i Windows, og vælg din iPhone. 3) Godkend koden på begge.", "Åbn Bluetooth"),
+            LinkState.AccessMissing => ("Giv adgang på iPhonen", "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til.", "Prøv igen"),
+            _ => ("", "", "")
+        };
+        HelpBar.IsOpen = HelpBar.Title != "";
+    }
+
+    private async void HelpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sync.State == LinkState.PhoneNotFound) await Launcher.LaunchUriAsync(new("ms-settings:bluetooth"));
+        if (_sync.State == LinkState.Busy)
+            foreach (var process in Process.GetProcessesByName("PhoneExperienceHost"))
+                using (process)
+                    try { process.Kill(); }
+                    catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        _sync.Wake();
+    }
+
+    // ---- Windows notifications ----
+
+    private void Notify(StoredMessage message)
+    {
+        if (_active && message.Conversation == _key) return; // already on screen
+        var builder = new AppNotificationBuilder()
+            .AddArgument("address", message.Address)
+            .AddText(_store.GetTitle(message.Address))
+            .AddText(Display.Text(message.Text));
+        if (PhoneAddress.CanReply(message.Address))
+            builder.AddTextBox("reply", "Skriv et svar", "")
+                .AddButton(new AppNotificationButton("Send").AddArgument("address", message.Address).AddArgument("action", "reply").SetInputId("reply"));
+        try { AppNotificationManager.Default.Show(builder.BuildNotification()); }
+        catch (Exception) { } // notifications may be switched off; the message is still in the list
+    }
+
+    private void OnNotification(AppNotificationActivatedEventArgs e)
+    {
+        if (!e.Arguments.TryGetValue("address", out var address)) return;
+        if (e.Arguments.TryGetValue("action", out var action) && action == "reply")
+        {
+            if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply))
+            {
+                // Sending removes the stored draft, but text in progress must be kept.
+                var key = _store.KeyFor(address);
+                SaveDraft();
+                var draft = _store.GetDraft(key);
+                _sync.Send(address, reply.Trim());
+                _store.SaveDraft(address, draft);
+                if (_store.MarkRead(key)) _sync.Wake();
+                Refresh();
+            }
+            return;
+        }
+        ShowWindow();
+        OpenConversation(address);
+    }
+
+    private double GetScale() => GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint window);
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "SetForegroundWindow")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool BringToFront(nint window);
+
+    private void SetForegroundWindow() => BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+    private sealed class Command(Action action) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => action();
+    }
+}

@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/spikes/">
+    <Project Path="spikes/BluetoothProbe/BluetoothProbe.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/iPhoneLink.App/iPhoneLink.App.csproj" />
+    <Project Path="src/iPhoneLink.Bluetooth/iPhoneLink.Bluetooth.csproj" />
+    <Project Path="src/iPhoneLink.Core/iPhoneLink.Core.csproj" />
+    <Project Path="src/iPhoneLink.Data/iPhoneLink.Data.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/iPhoneLink.Core.Tests/iPhoneLink.Core.Tests.csproj" />
+  </Folder>
+</Solution>
