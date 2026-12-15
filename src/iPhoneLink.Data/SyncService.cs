@@ -7,7 +7,9 @@ using iPhoneLink.Core.Pbap;
 
 namespace iPhoneLink.Data;
 
-public enum LinkState { Connecting, Connected, PhoneNotFound, OutOfReach, AccessMissing, Busy, Disconnected }
+public enum LinkState { Connecting, Connected, BluetoothMissing, BluetoothOff, PhoneNotFound, OutOfReach, AccessMissing, Busy, Disconnected }
+
+public enum ContactsState { Unknown, Loading, Ready, AccessMissing, Failed }
 
 /// <summary>
 /// Keeps the store in step with the phone and reconnects by itself.
@@ -19,6 +21,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private Task _contacts = Task.CompletedTask;
+    private volatile bool _phoneChanged;
 
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Shorter while something is unread, to notice soon when it is read on the phone.</summary>
@@ -26,7 +29,10 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
     public TimeSpan OperationTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public LinkState State { get; private set; } = LinkState.Connecting;
 
+    public ContactsState Contacts { get; private set; } = store.GetMeta("contacts") is { Length: > 0 } ? ContactsState.Ready : ContactsState.Unknown;
+
     public event Action<LinkState>? StateChanged;
+    public event Action<ContactsState>? ContactsChanged;
     /// <summary>Messages, their status or contacts changed.</summary>
     public event Action? DataChanged;
     /// <summary>A new unread message arrived (not raised for the first import).</summary>
@@ -34,6 +40,17 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
 
     /// <summary>Syncs, sends or reconnects now instead of at the next interval.</summary>
     public void Wake() => _wake.Writer.TryWrite(true);
+
+    /// <summary>Connects to this phone from now on. Messages and drafts already on the PC are kept.</summary>
+    public void UsePhone(string id)
+    {
+        store.SetMeta("phone", id);
+        gateway.ChosenPhone = id;
+        store.SetMeta("imported", "0"); // the phone's existing messages are not new
+        ForgetContactsState();
+        _phoneChanged = true;
+        Wake();
+    }
 
     public void Send(string address, string text)
     {
@@ -61,13 +78,20 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
                 {
                     // Otherwise keep showing the state while retrying, instead of flickering.
                     if (State is LinkState.Connected or LinkState.Disconnected) SetState(LinkState.Connecting);
+                    _phoneChanged = false;
                     await RunSessionAsync(() => failures = 0, ct);
                 }
                 catch (Exception) when (ct.IsCancellationRequested) { return; }
                 catch (PhoneBusyException) { SetState(LinkState.Busy); }
                 catch (PhoneAccessException) { SetState(LinkState.AccessMissing); }
                 catch (PhoneOutOfReachException) { SetState(LinkState.OutOfReach); }
-                catch (PhoneNotFoundException) { SetState(LinkState.PhoneNotFound); }
+                catch (BluetoothMissingException) { SetState(LinkState.BluetoothMissing); }
+                catch (BluetoothOffException) { SetState(LinkState.BluetoothOff); }
+                catch (PhoneNotFoundException)
+                {
+                    ForgetContactsState(); // access must be given again after a new pairing
+                    SetState(LinkState.PhoneNotFound);
+                }
                 catch (Exception) { SetState(LinkState.Disconnected); } // any link error: start over
                 ExpireQueue();
                 await WaitAsync(RetryDelays[Math.Min(failures++, RetryDelays.Length - 1)], ct);
@@ -89,9 +113,10 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
                 await gateway.StartNotificationServerAsync();
                 await map.SetNotificationsAsync(true, timeout.Token);
             }
-            catch
+            catch (Exception e)
             {
                 await map.DisposeAsync();
+                if (e is ObexException) throw new PhoneAccessException(); // the phone answered, but refused
                 throw;
             }
         }
@@ -105,6 +130,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
                 await SendQueueAsync(map, ct);
                 if (_contacts.IsCompleted && ContactsAreOld()) _contacts = SyncContactsAsync(ct);
                 await WaitAsync(store.HasUnread() ? UnreadPollInterval : PollInterval, ct);
+                if (!_phoneChanged) continue;
+                SetState(LinkState.Connecting);
+                return;
             }
         }
     }
@@ -112,7 +140,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
     private async Task SyncInboxAsync(MapClient map, CancellationToken ct)
     {
         using var timeout = Timeout(ct);
-        var firstImport = store.GetMeta("imported") is null;
+        var firstImport = store.GetMeta("imported") != "1";
         var changed = false;
         // The phone only offers the latest few messages; oldest first keeps the order when times are equal.
         foreach (var info in (await map.ListAsync("inbox", 100, timeout.Token)).Reverse())
@@ -184,6 +212,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
 
     private async Task SyncContactsAsync(CancellationToken ct)
     {
+        var phone = gateway.ChosenPhone;
+        // Otherwise keep showing the outcome while retrying, instead of flickering.
+        if (Contacts == ContactsState.Unknown) SetContacts(ContactsState.Loading);
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -191,11 +222,34 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
             await using var pbap = new PbapClient(await gateway.OpenContactsAsync(timeout.Token));
             await pbap.ConnectAsync(timeout.Token);
             var contacts = await pbap.GetContactsAsync(timeout.Token);
+            if (phone != gateway.ChosenPhone) return; // the user has switched to another phone in the meantime
+            if (contacts.Count == 0)
+            {
+                // Keeps the names already stored. An empty list usually means that the phone does not share its contacts.
+                SetContacts(ContactsState.AccessMissing);
+                return;
+            }
             await Task.Run(() => store.ReplaceContacts(contacts), timeout.Token);
             store.SetMeta("contacts", DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
+            SetContacts(ContactsState.Ready);
             DataChanged?.Invoke();
         }
-        catch (Exception) { } // messages work without contacts; retried at the next poll
+        // Messages work without contacts; retried at the next poll.
+        catch (Exception e) when (e is PhoneAccessException or ObexException) { SetContacts(ContactsState.AccessMissing); }
+        catch (Exception) { SetContacts(ContactsState.Failed); }
+    }
+
+    private void ForgetContactsState()
+    {
+        store.SetMeta("contacts", "");
+        SetContacts(ContactsState.Unknown);
+    }
+
+    private void SetContacts(ContactsState state)
+    {
+        if (Contacts == state) return;
+        Contacts = state;
+        ContactsChanged?.Invoke(state);
     }
 
     private CancellationTokenSource Timeout(CancellationToken ct)

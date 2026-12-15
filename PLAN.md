@@ -58,14 +58,18 @@
 - [x] Vinduets placering og størrelse huskes pr. pc
 - [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, mangler prøve
 - [x] Læst på pc'en markeres som læst på iPhone
-- [ ] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc: bygget, foldning afprøvet, mangler prøve af træk og af at valget huskes
-- [ ] Fastgør personer øverst i listen, sorteret efter navn, med en nål ved mouseover: bygget, mangler prøve med mus
+- [x] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc
+- [x] Fastgør personer øverst i listen, sorteret efter navn, med en nål ved mouseover eller højreklik
 - [x] "Om iPhoneLink" med versionsnummer og forfattere
 
 **Windows**
 - [ ] Notifikation med svarfelt: bygget, mangler prøve
 - [ ] Bakkeikon, så appen kører videre, når vinduet lukkes: bygget, mangler prøve
-- [ ] Guide til parring første gang: kort hjælpetekst bygget, mangler prøve
+- [x] Guide til opsætning, kan åbnes igen nederst til venstre
+- [ ] Guiden åbner selv, første gang appen bruges: bygget, mangler prøve
+- [x] Parring direkte fra appen, med Windows' indstillinger som reserve
+- [ ] Vælg mellem flere parrede telefoner: bygget, mangler prøve
+- [ ] Besked, når Bluetooth er slået fra på pc'en, eller når adgang til kontakter mangler: bygget, mangler prøve
 
 **Godkendelse**
 - [ ] Prøvet mod iPhonen: send, modtag, afbryd og genopret midt i en kladde

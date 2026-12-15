@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using H.NotifyIcon;
+using iPhoneLink.Bluetooth;
 using iPhoneLink.Data;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -22,12 +23,13 @@ public sealed partial class MainWindow : Window
 {
     private readonly MessageStore _store;
     private readonly SyncService _sync;
+    private readonly BluetoothGateway _gateway;
     private readonly ObservableCollection<ConversationItem> _conversations = [];
     private readonly ObservableCollection<MessageItem> _messages = [];
     private readonly TaskbarIcon _tray;
     private string? _address; // recipient of the open conversation
     private string? _key;
-    private bool _updatingList, _active, _quitting, _dragging, _aboutOpen;
+    private bool _updatingList, _active, _quitting, _dragging, _dialogOpen, _setupOffered, _contactsHelpClosed;
     private double _widthBeforeDrag;
     private Border? _visiblePin;
     private int _refreshPending;
@@ -38,9 +40,9 @@ public sealed partial class MainWindow : Window
 
     public event Action? QuitRequested;
 
-    public MainWindow(MessageStore store, SyncService sync, bool demo)
+    public MainWindow(MessageStore store, SyncService sync, BluetoothGateway gateway, bool demo)
     {
-        (_store, _sync) = (store, sync);
+        (_store, _sync, _gateway) = (store, sync, gateway);
         InitializeComponent();
         ConversationList.ItemsSource = _conversations;
         MessageList.ItemsSource = _messages;
@@ -90,6 +92,7 @@ public sealed partial class MainWindow : Window
                 Items =
                 {
                     new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
+                    new MenuFlyoutItem { Text = "Opsæt iPhone", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
                     new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
                     new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
                 }
@@ -100,6 +103,7 @@ public sealed partial class MainWindow : Window
         // Sync events arrive on background threads. None of them change the text in the composer.
         _sync.DataChanged += QueueRefresh;
         _sync.StateChanged += state => DispatcherQueue.TryEnqueue(() => ShowState(state));
+        _sync.ContactsChanged += _ => DispatcherQueue.TryEnqueue(() => ShowState(_sync.State));
         _sync.MessageArrived += message => DispatcherQueue.TryEnqueue(() => Notify(message));
         if (!demo)
         {
@@ -107,6 +111,7 @@ public sealed partial class MainWindow : Window
             AppNotificationManager.Default.Register();
         }
 
+        Root.Loaded += (_, _) => OfferSetup();
         ShowState(demo ? LinkState.Connected : _sync.State);
         Refresh();
         if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source.Address);
@@ -435,6 +440,8 @@ public sealed partial class MainWindow : Window
             LinkState.Connected => ("Forbundet til iPhone", Colors.SeaGreen),
             LinkState.Connecting => ("Forbinder...", Colors.Orange),
             LinkState.Busy => ("Forbindelsen er optaget", Colors.OrangeRed),
+            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", Colors.OrangeRed),
+            LinkState.BluetoothOff => ("Bluetooth er slået fra", Colors.OrangeRed),
             LinkState.PhoneNotFound => ("Ingen iPhone parret", Colors.OrangeRed),
             LinkState.AccessMissing => ("iPhone mangler tilladelse", Colors.OrangeRed),
             _ => ("Ingen kontakt til iPhonen", Colors.OrangeRed)
@@ -443,55 +450,91 @@ public sealed partial class MainWindow : Window
         _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}";
 
         if (state == LinkState.Connecting) return; // a banner stays until the outcome is known
-        HelpBar.Severity = InfoBarSeverity.Warning;
+        // Only a hint, as messages work without contacts, so it can be closed.
+        var contactsHelp = state == LinkState.Connected && _sync.Contacts == ContactsState.AccessMissing && !_contactsHelpClosed;
+        HelpBar.Severity = contactsHelp ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
+        HelpBar.IsClosable = contactsHelp;
         (HelpBar.Title, HelpBar.Message, HelpButton.Content) = state switch
         {
             LinkState.Busy => ("Et andet program bruger forbindelsen", "Det er som regel Microsoft Phone Link. Luk det for at bruge iPhoneLink.", "Luk Phone Link"),
-            LinkState.PhoneNotFound => ("Par din iPhone", "1) Åbn Bluetooth på iPhonen. 2) Vælg Tilføj enhed i Windows, og vælg din iPhone. 3) Godkend koden på begge.", "Åbn Bluetooth"),
-            LinkState.AccessMissing => ("Giv adgang på iPhonen", "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til.", "Prøv igen"),
+            LinkState.PhoneNotFound => ("Par din iPhone", "Guiden viser dig trin for trin, hvordan du forbinder din iPhone.", "Åbn guiden"),
+            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", "iPhoneLink taler med iPhonen over Bluetooth. Tilslut en Bluetooth-adapter for at bruge appen.", "Prøv igen"),
+            LinkState.BluetoothOff => ("Bluetooth er slået fra på pc'en", "Slå det til for at få kontakt til iPhonen. Det, du har skrevet, er gemt.", "Slå Bluetooth til"),
+            LinkState.AccessMissing => ("Giv adgang på iPhonen", "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til.", "Åbn guiden"),
             LinkState.OutOfReach or LinkState.Disconnected => ("Ingen kontakt til iPhonen", "Tjek, at iPhonen er i nærheden, og at Bluetooth er slået til. Appen forbinder selv igen. Det, du har skrevet, er gemt.", "Prøv igen"),
+            _ when contactsHelp => ("Appen kan ikke hente dine kontakter", "Derfor kan du se numre i stedet for navne. Guiden viser, hvordan du giver adgang på iPhonen.", "Åbn guiden"),
             _ => ("", "", "")
         };
         HelpBar.IsOpen = HelpBar.Title != "";
+        OfferSetup();
     }
+
+    private void HelpBar_CloseButtonClick(InfoBar sender, object args) => _contactsHelpClosed = true;
 
     private async void HelpButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_sync.State == LinkState.PhoneNotFound) await Launcher.LaunchUriAsync(new("ms-settings:bluetooth"));
-        if (_sync.State == LinkState.Busy)
-            foreach (var process in Process.GetProcessesByName("PhoneExperienceHost"))
-                using (process)
-                    try { process.Kill(); }
-                    catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        switch (_sync.State)
+        {
+            case LinkState.PhoneNotFound or LinkState.AccessMissing or LinkState.Connected: ShowSetup(); break;
+            case LinkState.BluetoothOff: await TurnOnBluetoothAsync(); break;
+            case LinkState.Busy: ClosePhoneLink(); break;
+        }
         _sync.Wake();
+    }
+
+    internal static void ClosePhoneLink()
+    {
+        foreach (var process in Process.GetProcessesByName("PhoneExperienceHost"))
+            using (process)
+                try { process.Kill(); }
+                catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
+    /// <summary>Opens Windows' settings instead if the app is not allowed to turn it on.</summary>
+    internal static async Task TurnOnBluetoothAsync()
+    {
+        if (!await PhonePairing.TurnOnRadioAsync()) await Launcher.LaunchUriAsync(new("ms-settings:bluetooth"));
+    }
+
+    // ---- Setup ----
+
+    /// <summary>Opens the guide by itself once per start, until the app has been connected to a phone.</summary>
+    private void OfferSetup()
+    {
+        if (_setupOffered || Root.XamlRoot is null || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
+        _setupOffered = true;
+        ShowSetup();
+    }
+
+    private void Setup_Click(object sender, RoutedEventArgs e) => ShowSetup();
+
+    private void ShowSetup() => ShowDialog(new SetupGuide(_sync, _gateway));
+
+    private async void ShowDialog(ContentDialog dialog)
+    {
+        if (_dialogOpen) return; // only one dialog can be open at a time
+        _dialogOpen = true;
+        dialog.XamlRoot = Root.XamlRoot;
+        try { await dialog.ShowAsync(); }
+        finally { _dialogOpen = false; }
     }
 
     // ---- About ----
 
     private void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
 
-    private async void ShowAbout()
+    private void ShowAbout() => ShowDialog(new ContentDialog
     {
-        if (_aboutOpen) return; // only one dialog can be open at a time
-        _aboutOpen = true;
-        try
+        Title = "iPhoneLink",
+        Content = new TextBlock
         {
-            await new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot,
-                Title = "iPhoneLink",
-                Content = new TextBlock
-                {
-                    Text = $"Version {AppInfo.Version}\n\niPhone-beskeder på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
-                    TextWrapping = TextWrapping.Wrap,
-                    IsTextSelectionEnabled = true
-                },
-                CloseButtonText = "Luk",
-                DefaultButton = ContentDialogButton.Close
-            }.ShowAsync();
-        }
-        finally { _aboutOpen = false; }
-    }
+            Text = $"Version {AppInfo.Version}\n\niPhone-beskeder på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true
+        },
+        CloseButtonText = "Luk",
+        DefaultButton = ContentDialogButton.Close
+    });
 
     // ---- Windows notifications ----
 

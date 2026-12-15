@@ -37,18 +37,7 @@ You need:
 - An iPhone
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.400 or a later 10.0 release
 
-### 1. Pair the iPhone
-
-1. Turn on Bluetooth on the iPhone.
-2. In Windows, open **Settings > Bluetooth & devices**, choose **Add device**, and select the iPhone.
-3. Confirm the code on both devices.
-4. On the iPhone, go to **Settings > Bluetooth**, tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
-
-### 2. Close Microsoft Phone Link
-
-Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it runs. If that happens, the app shows a banner with a button that closes it.
-
-### 3. Run the app
+### 1. Run the app
 
 ```powershell
 dotnet run --project src/iPhoneLink.App
@@ -59,6 +48,20 @@ To look around without a phone, start it in demo mode:
 ```powershell
 dotnet run --project src/iPhoneLink.App -- --demo
 ```
+
+### 2. Connect the iPhone
+
+A setup guide opens the first time. It checks each step and shows when the phone is connected. To open it again, for example to switch phones, click the phone button at the bottom left.
+
+1. On the iPhone, open **Settings > Bluetooth** and keep that page open.
+2. Select the iPhone in the guide, and confirm the code on both devices.
+3. On the iPhone, tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
+
+If the iPhone does not appear in the guide, pair it in Windows under **Settings > Bluetooth & devices > Add device**. The guide notices and continues.
+
+### If Microsoft Phone Link is in the way
+
+Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it runs. If that happens, the app offers a button that closes it.
 
 ## Keyboard shortcuts
 

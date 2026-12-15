@@ -38,9 +38,9 @@ public partial class App : Application
         {
             Directory.CreateDirectory(Folder);
             var store = demo ? DemoData.CreateStore() : new MessageStore(Path.Combine(Folder, "messages.db"), LoadKey());
-            var gateway = new BluetoothGateway();
+            var gateway = new BluetoothGateway { ChosenPhone = store.GetMeta("phone") };
             var sync = new SyncService(gateway, store);
-            _window = new MainWindow(store, sync, demo);
+            _window = new MainWindow(store, sync, gateway, demo);
             _window.QuitRequested += () =>
             {
                 _stop.Cancel();

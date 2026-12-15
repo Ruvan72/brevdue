@@ -19,6 +19,9 @@ try
     switch (command)
     {
         case "devices": await Devices(); break;
+        case "radio": Console.WriteLine($"Bluetooth på pc'en: {await PhonePairing.GetRadioStatusAsync()}"); break;
+        case "discover": await Discover(); break;
+        case "pair": await Pair(); break;
         case "services": await Services(); break;
         case "contacts": await Contacts(); break;
         case "inbox": await Inbox(); break;
@@ -45,6 +48,9 @@ void Help() => Console.WriteLine("""
     BluetoothProbe: fase 0-test mod en parret iPhone
 
       devices                       vis parrede Bluetooth-enheder
+      radio                         vis, om Bluetooth er slået til på pc'en
+      discover                      søg efter enheder, der ikke er parret (Ctrl+C stopper)
+      pair --device <del af navn>   par en telefon (åbn Bluetooth på telefonen først)
       services                      vis telefonens tjenester (MAP, PBAP ...)
       contacts                      tæl kontakter
       inbox                         vis de 10 nyeste beskeder
@@ -101,6 +107,44 @@ async Task Devices()
 {
     foreach (var d in await PhoneConnector.GetPairedAsync())
         Console.WriteLine($"{(d.IsPhone ? "TELEFON" : "andet  ")}  {(d.IsConnected ? "forbundet     " : "ikke forbundet")}  {d.Name}");
+}
+
+async Task Discover()
+{
+    var seen = new HashSet<NearbyDevice>();
+    using var search = new PhonePairing.Search();
+    search.Changed += devices =>
+    {
+        lock (seen)
+            foreach (var d in devices.Where(seen.Add))
+                Console.WriteLine($"{(d.MayBePhone ? "MULIG TELEFON" : "andet        ")}  type={d.MajorClass?.ToString() ?? "ukendt"}  {Mask(d.Name)}");
+    };
+    search.Start();
+    Console.WriteLine("Søger. Åbn Indstillinger > Bluetooth på iPhonen.");
+    await Task.Delay(int.TryParse(Option("--seconds"), out var seconds) ? seconds * 1000 : System.Threading.Timeout.Infinite, stop.Token);
+}
+
+async Task Pair()
+{
+    var filter = Option("--device") ?? throw new ArgumentException("Angiv --device.");
+    var found = new TaskCompletionSource<NearbyDevice>(TaskCreationOptions.RunContinuationsAsynchronously);
+    NearbyDevice phone;
+    using (var search = new PhonePairing.Search())
+    {
+        search.Changed += devices =>
+        {
+            if (devices.FirstOrDefault(d => d.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) is { } match) found.TrySetResult(match);
+        };
+        search.Start();
+        Console.WriteLine("Søger. Åbn Indstillinger > Bluetooth på iPhonen.");
+        phone = await found.Task.WaitAsync(TimeSpan.FromMinutes(2), stop.Token);
+    }
+    var status = await PhonePairing.PairAsync(phone.Id, code =>
+    {
+        Console.Write($"Viser iPhonen koden {code}? Skriv ja: ");
+        return Task.FromResult(Console.ReadLine()?.Trim().ToLowerInvariant() == "ja");
+    });
+    Console.WriteLine($"Parring: {status}");
 }
 
 async Task Services()

@@ -3,6 +3,12 @@ namespace iPhoneLink.Core;
 /// <summary>No paired phone was found.</summary>
 public sealed class PhoneNotFoundException() : IOException("No paired phone was found.");
 
+/// <summary>The PC has no Bluetooth adapter.</summary>
+public sealed class BluetoothMissingException() : IOException("This PC has no Bluetooth adapter.");
+
+/// <summary>Bluetooth is switched off on the PC.</summary>
+public sealed class BluetoothOffException() : IOException("Bluetooth is switched off on this PC.");
+
 /// <summary>The phone is paired but does not answer: out of range, switched off, or its Bluetooth is off.</summary>
 public sealed class PhoneOutOfReachException() : IOException("The phone does not answer.");
 
@@ -17,6 +23,9 @@ public interface IPhoneGateway
 {
     /// <summary>Raised when the phone reports a change in its messages.</summary>
     event Action? MessagesChanged;
+
+    /// <summary>The phone the user has chosen. If it is not set or no longer paired, the gateway picks one itself.</summary>
+    string? ChosenPhone { get; set; }
 
     Task<Stream> OpenMessagesAsync(CancellationToken ct);
     Task<Stream> OpenContactsAsync(CancellationToken ct);

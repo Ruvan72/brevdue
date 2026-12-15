@@ -18,7 +18,7 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <InfoBar x:Name="HelpBar" Grid.ColumnSpan="2" IsClosable="False" Margin="8,8,8,0">
+        <InfoBar x:Name="HelpBar" Grid.ColumnSpan="2" IsClosable="False" Margin="8,8,8,0" CloseButtonClick="HelpBar_CloseButtonClick">
             <InfoBar.ActionButton>
                 <Button x:Name="HelpButton" Click="HelpButton_Click" />
             </InfoBar.ActionButton>
@@ -123,10 +123,16 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Ellipse x:Name="StatusDot" Width="10" Height="10" VerticalAlignment="Center" />
                 <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
-                <Button Grid.Column="2" Width="32" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Click="About_Click"
+                <Button Grid.Column="2" Width="32" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Click="Setup_Click"
+                        Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}"
+                        AutomationProperties.Name="Opsæt iPhone" ToolTipService.ToolTip="Opsæt iPhone">
+                    <FontIcon Glyph="&#xE8EA;" FontSize="14" />
+                </Button>
+                <Button Grid.Column="3" Width="32" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Click="About_Click"
                         AutomationProperties.Name="Om iPhoneLink" ToolTipService.ToolTip="Om iPhoneLink">
                     <FontIcon Glyph="&#xE946;" FontSize="14" />
                 </Button>

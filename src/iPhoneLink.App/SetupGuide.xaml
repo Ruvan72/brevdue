@@ -1,0 +1,132 @@
+<ContentDialog
+    x:Class="iPhoneLink.App.SetupGuide"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:iPhoneLink.App"
+    xmlns:bt="using:iPhoneLink.Bluetooth"
+    Title="Opsæt iPhone"
+    CloseButtonText="Luk">
+    <ContentDialog.Resources>
+        <Style x:Key="StepGrid" TargetType="Grid">
+            <Setter Property="ColumnSpacing" Value="12" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </ContentDialog.Resources>
+
+    <StackPanel Width="440" Spacing="20">
+
+        <!-- 1: Bluetooth on the PC -->
+        <Grid Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="RadioMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="Bluetooth på pc'en" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="RadioText" Style="{StaticResource Hint}" />
+                <Button x:Name="TurnOnButton" Content="Slå Bluetooth til" Click="TurnOn_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 2: pairing -->
+        <Grid Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="PairMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="Par din iPhone" Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                <StackPanel x:Name="PairedPanel" Spacing="8">
+                    <TextBlock x:Name="PairedText" Style="{StaticResource Hint}" />
+                    <ComboBox x:Name="PhoneBox" Header="Vælg telefon" MinWidth="240" SelectionChanged="PhoneBox_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="bt:PairedDevice">
+                                <TextBlock Text="{x:Bind Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <HyperlinkButton Content="Par en anden telefon" Padding="0" Click="PairAnother_Click" />
+                </StackPanel>
+
+                <StackPanel x:Name="SearchPanel" Spacing="8">
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Åbn Indstillinger &gt; Bluetooth på iPhonen, og lad siden være åben. Vælg derefter telefonen her, når den dukker op:" />
+                    <ListView x:Name="NearbyList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Nearby_ItemClick" MaxHeight="180"
+                              AutomationProperties.Name="Enheder i nærheden">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="bt:NearbyDevice">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE8EA;" FontSize="16" />
+                                    <TextBlock Text="{x:Bind Name}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ProgressRing Width="16" Height="16" />
+                        <TextBlock Text="Søger..." Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <HyperlinkButton Content="Dukker den ikke op? Par den i Windows' indstillinger" Padding="0" Click="Settings_Click" />
+                    <HyperlinkButton x:Name="CancelPairButton" Content="Fortryd" Padding="0" Click="CancelPair_Click" />
+                </StackPanel>
+
+                <TextBlock x:Name="PairingText" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
+
+                <StackPanel x:Name="CodePanel" Spacing="8">
+                    <TextBlock Text="Viser iPhonen den samme kode?" />
+                    <TextBlock x:Name="CodeText" Style="{StaticResource TitleTextBlockStyle}" CharacterSpacing="100" AutomationProperties.LiveSetting="Assertive" />
+                    <TextBlock Text="Godkend også koden på iPhonen." Style="{StaticResource Hint}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Ja, koden passer" Style="{ThemeResource AccentButtonStyle}" Click="CodeYes_Click" />
+                        <Button Content="Nej" Click="CodeNo_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- 3: access on the phone -->
+        <Grid Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="AccessMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="Giv adgang på iPhonen" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="AccessText" Style="{StaticResource Hint}"
+                           Text="Gå til Indstillinger &gt; Bluetooth, og tryk på (i) ud for denne pc. Slå Vis notifikationer og Synkroniser kontakter til. Kan du ikke se dem, så gå tilbage, og åbn siden igen." />
+                <StackPanel x:Name="AccessPanel" Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <local:StepMark x:Name="MessagesMark" />
+                        <TextBlock x:Name="MessagesText" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <local:StepMark x:Name="ContactsMark" />
+                        <TextBlock x:Name="ContactsText" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- 4: only when another program is in the way -->
+        <Grid x:Name="BusyStep" Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="BusyMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="Luk Microsoft Phone Link" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Style="{StaticResource Hint}" Text="Et andet program bruger forbindelsen til iPhonen. Det er som regel Phone Link." />
+                <Button Content="Luk Phone Link" Click="ClosePhoneLink_Click" />
+            </StackPanel>
+        </Grid>
+
+        <InfoBar x:Name="DoneBar" Severity="Success" IsClosable="False" Title="Alt er klar" Message="iPhoneLink er forbundet til din iPhone." />
+    </StackPanel>
+</ContentDialog>
