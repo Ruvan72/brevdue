@@ -86,7 +86,11 @@
 - [ ] Vurdere en rigtig iOS-app
 
 ## Fase 4: Udgivelse
-- [ ] MSIX-pakke og signering
-- [ ] Automatisk start og opdateringer
+- [x] Installationsprogram til den enkelte bruger, uden krav om administrator eller .NET
+- [ ] Automatisk start i bakken, kan slås til og fra i guiden og i bakkeikonets menu: bygget, mangler prøve med rigtigt login
+- [ ] Afinstallation, der spørger, om beskederne også skal slettes: bygget, spørgsmålet mangler prøve
+- [ ] Signering, så Windows ikke advarer ved installation
+- [ ] Opdateringer
+- [ ] MSIX-pakke til Microsoft Store
 - [ ] Test på flere Bluetooth-adaptere og Windows 10
-- [ ] Privatlivspolitik og Microsoft Store
+- [ ] Privatlivspolitik og udgivelse i Microsoft Store

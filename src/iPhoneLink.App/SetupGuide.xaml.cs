@@ -59,6 +59,7 @@ public sealed partial class SetupGuide : ContentDialog
     {
         (_sync, _gateway) = (sync, gateway);
         InitializeComponent();
+        AutostartBox.IsChecked = Autostart.IsEnabled;
         _timer.Tick += (_, _) => Check();
         Opened += (_, _) =>
         {
@@ -184,6 +185,8 @@ public sealed partial class SetupGuide : ContentDialog
         MainWindow.ClosePhoneLink();
         _sync.Wake();
     }
+
+    private void Autostart_Click(object sender, RoutedEventArgs e) => Autostart.IsEnabled = AutostartBox.IsChecked == true;
 
     // ---- Pairing ----
 

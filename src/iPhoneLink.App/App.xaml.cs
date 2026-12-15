@@ -11,8 +11,11 @@ public partial class App : Application
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iPhoneLink");
 
+    private const string ShowSignal = @"Local\iPhoneLink.Show", QuitSignal = @"Local\iPhoneLink.Quit";
+    public const string BackgroundArgument = "--background";
+
     private readonly CancellationTokenSource _stop = new();
-    private EventWaitHandle? _showSignal;
+    private EventWaitHandle? _showSignal, _quitSignal;
     private MainWindow? _window;
 
     public App()
@@ -23,16 +26,24 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var demo = Environment.GetCommandLineArgs().Contains("--demo");
+        var arguments = Environment.GetCommandLineArgs();
+        if (arguments.Contains("--quit"))
+        {
+            QuitRunningApp();
+            Environment.Exit(0);
+        }
+        var demo = arguments.Contains("--demo");
+        var background = arguments.Contains(BackgroundArgument); // started with Windows: stay in the tray
         if (!demo)
         {
             // A second start just brings the running window to the front.
-            _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\iPhoneLink.Show", out var first);
+            _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignal, out var first);
             if (!first)
             {
-                _showSignal.Set();
+                if (!background) _showSignal.Set();
                 Environment.Exit(0);
             }
+            _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitSignal);
         }
         try
         {
@@ -47,16 +58,29 @@ public partial class App : Application
                 gateway.Dispose();
                 Environment.Exit(0);
             };
-            _window.Activate();
+            if (!background) _window.Activate();
             if (demo) return;
             _ = Task.Run(() => sync.RunAsync(_stop.Token));
             ThreadPool.RegisterWaitForSingleObject(_showSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.ShowWindow), null, -1, false);
+            ThreadPool.RegisterWaitForSingleObject(_quitSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.Quit), null, -1, true);
         }
         catch (Exception e)
         {
             LogError(e);
             MessageBox(0, $"iPhoneLink kunne ikke starte.\n\n{e.Message}", "iPhoneLink", 0x10);
             Environment.Exit(1);
+        }
+    }
+
+    /// <summary>Used by the uninstaller. Gives the running app a moment to save and close.</summary>
+    private static void QuitRunningApp()
+    {
+        if (!EventWaitHandle.TryOpenExisting(QuitSignal, out var quit)) return;
+        using (quit) quit.Set();
+        for (var i = 0; i < 50 && EventWaitHandle.TryOpenExisting(ShowSignal, out var running); i++)
+        {
+            running.Dispose();
+            Thread.Sleep(100);
         }
     }
 

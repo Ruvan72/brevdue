@@ -6,7 +6,7 @@ Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no 
 
 *Demo mode with invented data. The app's interface is in Danish.*
 
-> **Status:** in development. Messages can be sent and received with a real iPhone, but there is no installer yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
+> **Status:** in development. Messages can be sent and received with a real iPhone, but there is no public download yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
 
 ## Features
 
@@ -35,9 +35,21 @@ You need:
 
 - A PC with Bluetooth. The app is tested on Windows 11.
 - An iPhone
-- The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.400 or a later 10.0 release
+- To build the app: the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.400 or a later 10.0 release
 
-### 1. Run the app
+### 1. Install or run the app
+
+To make a setup program, build it with:
+
+```powershell
+dotnet publish src/iPhoneLink.App -c Release -p:Installer=true
+```
+
+It is saved as `artifacts/iPhoneLink-<version>-setup.exe`. It contains everything the app needs, so it also works on a PC without .NET. It installs for the current user and does not need administrator rights. The program is not signed yet, so Windows may warn about an unknown publisher.
+
+The app can start in the tray when you sign in to Windows. Choose this during setup, in the setup guide or in the tray icon's menu.
+
+To run the app without installing it:
 
 ```powershell
 dotnet run --project src/iPhoneLink.App
@@ -97,6 +109,7 @@ Close iPhoneLink before building, because a running app locks its own files.
 | `src/iPhoneLink.Core` | The protocols, independent of Windows |
 | `src/iPhoneLink.Data` | Encrypted storage, synchronisation and the outgoing queue |
 | `src/iPhoneLink.Bluetooth` | Bluetooth connections through the Windows APIs |
+| `installer` | The setup program, made with [Inno Setup](https://jrsoftware.org/isinfo.php) |
 | `spikes/BluetoothProbe` | Command-line tool for testing against a real phone |
 
 The app uses these Bluetooth protocols:

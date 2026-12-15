@@ -127,6 +127,8 @@
             </StackPanel>
         </Grid>
 
+        <CheckBox x:Name="AutostartBox" Content="Start iPhoneLink, når jeg logger på Windows" Click="Autostart_Click" />
+
         <InfoBar x:Name="DoneBar" Severity="Success" IsClosable="False" Title="Alt er klar" Message="iPhoneLink er forbundet til din iPhone." />
     </StackPanel>
 </ContentDialog>

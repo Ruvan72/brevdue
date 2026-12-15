@@ -81,6 +81,9 @@ public sealed partial class MainWindow : Window
             AppWindow.Hide();
         };
 
+        var autostart = new ToggleMenuFlyoutItem { Text = "Start med Windows", IsChecked = Autostart.IsEnabled };
+        autostart.Command = new Command(() => Autostart.IsEnabled = !Autostart.IsEnabled);
+        Autostart.Changed += () => autostart.IsChecked = Autostart.IsEnabled;
         _tray = new TaskbarIcon
         {
             ToolTipText = "iPhoneLink",
@@ -93,6 +96,7 @@ public sealed partial class MainWindow : Window
                 {
                     new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
                     new MenuFlyoutItem { Text = "Opsæt iPhone", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
+                    autostart,
                     new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
                     new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
                 }
@@ -123,9 +127,10 @@ public sealed partial class MainWindow : Window
         AppWindow.Show();
         this.SetForegroundWindow();
         Activate();
+        OfferSetup();
     }
 
-    private void Quit()
+    public void Quit()
     {
         _quitting = true;
         SaveDraft();
@@ -501,7 +506,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens the guide by itself once per start, until the app has been connected to a phone.</summary>
     private void OfferSetup()
     {
-        if (_setupOffered || Root.XamlRoot is null || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
+        if (_setupOffered || Root.XamlRoot is null || !AppWindow.IsVisible || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
         _setupOffered = true;
         ShowSetup();
     }
