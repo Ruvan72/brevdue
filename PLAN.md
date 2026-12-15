@@ -59,7 +59,7 @@
 - [x] Vinduets placering og størrelse huskes pr. pc
 - [ ] Læst på iPhone fjerner ulæst på pc'en: bygget, består automatisk test, mangler prøve
 - [x] Læst på pc'en markeres som læst på iPhone
-- [ ] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc
+- [ ] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc: bygget, foldning afprøvet, mangler prøve af træk og af at valget huskes
 
 **Windows**
 - [ ] Notifikation med svarfelt: bygget, mangler prøve

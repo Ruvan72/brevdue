@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     private string? _address; // recipient of the open conversation
     private string? _key;
     private bool _updatingList, _active, _quitting, _dragging;
+    private double _widthBeforeDrag;
     private int _refreshPending;
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -167,13 +168,17 @@ public sealed partial class MainWindow : Window
     private void TogglePanel_Click(object sender, RoutedEventArgs e) => TogglePanel();
     private void Splitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => TogglePanel();
 
-    private void Splitter_PointerPressed(object sender, PointerRoutedEventArgs e) => _dragging = Splitter.CapturePointer(e.Pointer);
+    private void Splitter_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _widthBeforeDrag = SidePanel.Current.ExpandedWidth;
+        _dragging = Splitter.CapturePointer(e.Pointer);
+    }
 
     private void Splitter_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_dragging) return;
         // Leave room for the conversation.
-        SidePanel.Current.DragTo(Math.Min(e.GetCurrentPoint(Root).Position.X, Root.ActualWidth - 360));
+        SidePanel.Current.DragTo(Math.Min(e.GetCurrentPoint(Root).Position.X, Root.ActualWidth - 360), _widthBeforeDrag);
         if (SidePanel.Current.IsCompact && SearchBox.Text != "") SearchBox.Text = "";
         ApplyPanel();
     }

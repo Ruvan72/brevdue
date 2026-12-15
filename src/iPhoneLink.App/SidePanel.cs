@@ -32,10 +32,11 @@ public sealed class SidePanel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(null));
     }
 
-    /// <summary>Dragging well below the smallest readable width collapses the panel.</summary>
-    public void DragTo(double width)
+    /// <summary>Dragging well below the smallest readable width collapses the panel.
+    /// It then expands to the width from before the drag, not the narrow one passed on the way.</summary>
+    public void DragTo(double width, double widthBeforeDrag)
     {
-        if (width < (CompactWidth + MinWidth) / 2) Set(ExpandedWidth, true);
+        if (width < (CompactWidth + MinWidth) / 2) Set(widthBeforeDrag, true);
         else Set(width, false);
     }
 }
