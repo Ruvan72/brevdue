@@ -1,0 +1,108 @@
+# iPhoneLink
+
+Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no cloud service and no app on the phone.
+
+![The iPhoneLink window with a list of conversations on the left and an open conversation on the right](docs/images/conversation.png)
+
+*Demo mode with invented data. The app's interface is in Danish.*
+
+> **Status:** in development. Messages can be sent and received with a real iPhone, but there is no installer yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
+
+## Features
+
+- **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
+- **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
+- **Reconnects by itself** when the phone is back in range.
+- **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
+- **Read status both ways.** Reading a message on one device marks it as read on the other.
+- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed.
+- **Search** in conversations and messages.
+
+## Limitations
+
+These come from what the iPhone offers over Bluetooth:
+
+- Only the 10 most recent incoming messages can be fetched. Older history and messages sent from the phone are not available. The app keeps its own history from the first time it connects.
+- Pictures and files cannot be received. The app shows that one arrived, and you open it on the iPhone.
+- iMessage and SMS cannot be told apart, so there are no blue and green bubbles.
+
+SMS, RCS and group messages have not been tested yet.
+
+## Getting started
+
+You need:
+
+- A PC with Bluetooth. The app is tested on Windows 11.
+- An iPhone
+- The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.400 or a later 10.0 release
+
+### 1. Pair the iPhone
+
+1. Turn on Bluetooth on the iPhone.
+2. In Windows, open **Settings > Bluetooth & devices**, choose **Add device**, and select the iPhone.
+3. Confirm the code on both devices.
+4. On the iPhone, go to **Settings > Bluetooth**, tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
+
+### 2. Close Microsoft Phone Link
+
+Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it runs. If that happens, the app shows a banner with a button that closes it.
+
+### 3. Run the app
+
+```powershell
+dotnet run --project src/iPhoneLink.App
+```
+
+To look around without a phone, start it in demo mode:
+
+```powershell
+dotnet run --project src/iPhoneLink.App -- --demo
+```
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl` + `N` | New message |
+| `Enter` | Send |
+| `Shift` + `Enter` | New line |
+| `Ctrl` + `+` / `Ctrl` + `-` | Larger or smaller text |
+| `Ctrl` + `0` | Reset text size |
+
+## Privacy
+
+Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The app talks to the phone directly over Bluetooth and sends nothing to a server.
+
+## Development
+
+```powershell
+dotnet build
+dotnet test
+```
+
+Close iPhoneLink before building, because a running app locks its own files. The tests do not need a phone.
+
+| Folder | Contents |
+|---|---|
+| `src/iPhoneLink.App` | The WinUI 3 app |
+| `src/iPhoneLink.Core` | The protocols, independent of Windows |
+| `src/iPhoneLink.Data` | Encrypted storage, synchronisation and the outgoing queue |
+| `src/iPhoneLink.Bluetooth` | Bluetooth connections through the Windows APIs |
+| `spikes/BluetoothProbe` | Command-line tool for testing against a real phone |
+| `tests/iPhoneLink.Core.Tests` | Tests of the protocols, storage and synchronisation |
+
+The app uses these Bluetooth protocols:
+
+- **MAP** to read and send messages, and to be told about new ones
+- **PBAP** to fetch contacts
+- **ANCS** to receive notifications from all apps (so far only in BluetoothProbe)
+
+MAP and PBAP run on top of **OBEX**.
+
+To see what BluetoothProbe can do:
+
+```powershell
+dotnet run --project spikes/BluetoothProbe -- help
+```
+
+Names, numbers and message text are hidden in its output unless you add `--show-content`. Results from testing with a real iPhone are in [docs/fase0-resultater.md](docs/fase0-resultater.md) (in Danish).
