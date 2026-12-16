@@ -6,7 +6,7 @@ using Windows.Networking.Sockets;
 
 namespace iPhoneLink.Bluetooth;
 
-public sealed record PairedDevice(string Id, string Name, bool IsConnected, bool IsPhone);
+public sealed record PairedDevice(string Id, string Name, bool IsConnected, bool IsPhone, bool IsIPhone);
 
 /// <summary>Finds paired phones and opens RFCOMM connections to their services.</summary>
 public static class PhoneConnector
@@ -14,26 +14,42 @@ public static class PhoneConnector
     public static readonly RfcommServiceId MessageAccess = RfcommServiceId.FromShortId(0x1132);
     public static readonly RfcommServiceId PhoneBookAccess = RfcommServiceId.FromShortId(0x112F);
 
+    private static readonly Guid AppleService = new("00000000-deca-fade-deca-deafdecacafe");
+
     public static async Task<IReadOnlyList<PairedDevice>> GetPairedAsync()
     {
         var result = new List<PairedDevice>();
         foreach (var info in await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true)))
         {
-            using var device = await BluetoothDevice.FromIdAsync(info.Id);
-            if (device is null) continue;
-            result.Add(new(info.Id, info.Name, device.ConnectionStatus == BluetoothConnectionStatus.Connected,
-                device.ClassOfDevice.MajorClass == BluetoothMajorClass.Phone || await OffersPhoneServicesAsync(device)));
+            try
+            {
+                using var device = await BluetoothDevice.FromIdAsync(info.Id);
+                if (device is not null) result.Add(await DescribeAsync(device, info.Name, BluetoothCacheMode.Cached));
+            }
+            catch (System.Runtime.InteropServices.COMException) { } // Windows cannot describe it right now; the others still count
         }
         return result;
     }
 
-    /// <summary>Windows does not always report an iPhone's device class, so its known services are checked too.</summary>
-    private static async Task<bool> OffersPhoneServicesAsync(BluetoothDevice device)
+    public static async Task<bool> IsPairedAsync(string deviceId) =>
+        (await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true))).Any(d => d.Id == deviceId);
+
+    /// <summary>Asks the device itself, as Windows does not know the services of a newly paired phone yet.</summary>
+    public static async Task<PairedDevice> DescribeAsync(string deviceId)
     {
-        var result = await device.GetRfcommServicesAsync(BluetoothCacheMode.Cached);
-        var found = result.Services.Any(s => s.ServiceId.Uuid == MessageAccess.Uuid || s.ServiceId.Uuid == PhoneBookAccess.Uuid);
+        using var device = await OpenAsync(deviceId);
+        return await DescribeAsync(device, device.Name, BluetoothCacheMode.Uncached);
+    }
+
+    /// <summary>Windows does not always report an iPhone's device class, so its known services are checked too.</summary>
+    private static async Task<PairedDevice> DescribeAsync(BluetoothDevice device, string name, BluetoothCacheMode mode)
+    {
+        var result = await device.GetRfcommServicesAsync(mode);
+        var services = result.Services.Select(s => s.ServiceId.Uuid).ToHashSet();
         foreach (var service in result.Services) service.Dispose();
-        return found;
+        return new(device.DeviceId, name, device.ConnectionStatus == BluetoothConnectionStatus.Connected,
+            services.Contains(MessageAccess.Uuid) || services.Contains(PhoneBookAccess.Uuid) || device.ClassOfDevice.MajorClass == BluetoothMajorClass.Phone,
+            services.Contains(AppleService));
     }
 
     /// <summary>Asks the phone itself, not Windows' cache, which services it offers right now.</summary>

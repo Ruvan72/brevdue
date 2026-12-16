@@ -55,7 +55,7 @@ void Help() => Console.WriteLine("""
       contacts                      tæl kontakter
       inbox                         vis de 10 nyeste beskeder
       history                       mål historik pr. mappe og antal kontaktbilleder
-      inspect                       vis opbygningen af de 3 nyeste beskeder, uden indhold
+      inspect [--folder <mappe>]    vis opbygningen af de 3 nyeste beskeder, uden indhold
       send --to <nummer> --text <t> send en besked (beder om bekræftelse)
       listen                        vent på nye beskeder via MAP (Ctrl+C stopper)
       ancs                          vent på notifikationer fra alle apps (Ctrl+C stopper)
@@ -207,7 +207,7 @@ async Task Listen()
         try
         {
             using var timeout = Timeout(30);
-            var m = await map.GetAsync(handle, timeout.Token);
+            var m = await map.GetAsync(handle, ct: timeout.Token);
             Console.WriteLine($"  fra={Mask(m.SenderName ?? m.SenderAddress)} tekst={Mask(m.Text)}");
         }
         catch (iPhoneLink.Core.Obex.ObexException x) { Console.WriteLine($"  kunne ikke hentes: {x.Message}"); }
@@ -268,9 +268,9 @@ async Task Inspect()
     await using var map = await OpenMap();
     using var timeout = Timeout(60);
     string[] structural = ["BEGIN", "END", "VERSION", "STATUS", "TYPE", "FOLDER", "CHARSET", "ENCODING", "LENGTH", "PARTID", "LANGUAGE"];
-    foreach (var m in await map.ListAsync("inbox", 3, timeout.Token))
+    foreach (var m in await map.ListAsync(Option("--folder") ?? "inbox", 3, timeout.Token))
     {
-        var raw = await map.GetRawAsync(m.Handle, timeout.Token);
+        var raw = await map.GetRawAsync(m.Handle, ct: timeout.Token);
         var text = BMessage.Parse(raw).Text;
         Console.WriteLine($"--- {m.DateTime} type={m.Type} bilag={m.AttachmentSize}B rå={raw.Length}B");
         Console.WriteLine($"    pladsholder-tegn={text.Contains('\uFFFC')} standardtekst={System.Text.RegularExpressions.Regex.IsMatch(text, @"^Attachment: \d+ \w+$")} MIME={Encoding.UTF8.GetString(raw).Contains("Content-Type", StringComparison.OrdinalIgnoreCase)}");
@@ -279,7 +279,9 @@ async Task Inspect()
         {
             if (line == "END:MSG") inText = false;
             var key = line.Split(':', ';')[0];
-            Console.WriteLine("    " + (line == "" ? "" : !inText && structural.Contains(key) ? line : inText ? $"<{line.Length} tegn>" : $"{key}:<skjult>"));
+            // The parts of an MMS: only the kind of content, not file names.
+            var part = line.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase) ? line.Split(';')[0] : null;
+            Console.WriteLine("    " + (line == "" ? "" : !inText && structural.Contains(key) ? line : inText && part is not null ? part : inText ? $"<{line.Length} tegn>" : $"{key}:<skjult>"));
             if (line == "BEGIN:MSG") inText = true;
         }
     }

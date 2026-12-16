@@ -3,7 +3,8 @@
 `[x]` = lavet og afprøvet. `[ ]` = mangler. Testresultater står i [docs/fase0-resultater.md](docs/fase0-resultater.md).
 
 ## Krav
-- Brugeren skal kun have en Windows-pc og en iPhone, ingen Mac.
+- Brugeren skal kun have en Windows-pc og en iPhone eller Android-telefon, ingen Mac.
+- Flere telefoner kan bruges på én gang. **Et svar må aldrig gå ud fra det forkerte nummer.**
 - **En besked, man er ved at skrive, må aldrig gå tabt**, heller ikke når forbindelsen ryger eller appen genstarter.
 - Forbindelsen skal genoprette sig selv uden at forstyrre det, man er i gang med.
 - Uden kontakt til iPhonen viser appen et banner, og skrivefeltet er skrivebeskyttet. Teksten bliver stående.
@@ -35,7 +36,8 @@
 - [x] iMessage med billede: kun standardtekst, ingen billeddata
 - [x] Live-statusvindue
 - [x] Måle historik: kun de 10 nyeste indgående, ingen sendte. 53 kontakter har billede
-- [ ] Teste SMS, gruppebesked og RCS
+- [x] Modtage RCS
+- [ ] Teste SMS og gruppebesked
 
 ## Fase 1: Beskedapp
 **Fundament**
@@ -77,6 +79,23 @@
 **Godkendelse**
 - [x] Prøvet mod iPhonen: send, modtag, afbryd og genopret midt i en kladde
 - [ ] 24 timers drift inkl. dvale, uden tabte eller dobbelte beskeder
+
+## Flere telefoner og Android
+**Bygget og afprøvet**
+- [x] Samtaler, kontakter, kladder, nåle og kø hører til en bestemt telefon
+- [x] Data fra ældre versioner flyttes til iPhonen, med en sikkerhedskopi først (`messages-backup.db`)
+- [x] Android: SMS og RCS i begge retninger, også beskeder skrevet på telefonen
+- [x] Én forbindelse pr. telefon: Android virker, mens iPhonen er uden for rækkevidde
+- [x] Stop og genstart af en telefon uden dobbelte beskeder
+- [x] Vinduet: mærkat på hver samtale, vis én telefon, valg af telefon ved "Ny besked"
+- [x] Guiden: tilføj, omdøb og stop en telefon
+
+**Mangler**
+- [ ] Hele appen med begge telefoner forbundet samtidig
+- [ ] Parre en Android-telefon direkte fra guiden
+- [ ] Android: gruppebeskeder og MMS med billede
+- [ ] Hente billeder i MMS fra Android
+- [ ] Vurdere, om appen skal have et nyt navn
 
 ## Fase 2: Opkald og notifikationer
 - [ ] Notifikationer fra alle apps

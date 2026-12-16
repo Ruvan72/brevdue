@@ -11,6 +11,10 @@ public sealed class MnsServer : IDisposable
     private readonly RfcommServiceProvider _provider;
     private readonly StreamSocketListener _listener = new();
     private readonly CancellationTokenSource _stop = new();
+    private int _sessions;
+
+    /// <summary>How many phones have an open connection for sending events.</summary>
+    public int Sessions => Volatile.Read(ref _sessions);
 
     public event Action<MapEvent>? EventReceived;
     public event Action<string>? StatusChanged;
@@ -49,6 +53,7 @@ public sealed class MnsServer : IDisposable
     private async void OnConnection(StreamSocketListener sender, StreamSocketListenerConnectionReceivedEventArgs args)
     {
         // async void: nothing may escape, or the process would terminate.
+        Interlocked.Increment(ref _sessions);
         try
         {
             StatusChanged?.Invoke("connected");
@@ -57,6 +62,7 @@ public sealed class MnsServer : IDisposable
             StatusChanged?.Invoke("closed");
         }
         catch (Exception e) { StatusChanged?.Invoke($"failed: {e.Message}"); }
+        finally { Interlocked.Decrement(ref _sessions); }
     }
 
     public void Dispose()

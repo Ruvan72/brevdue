@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using iPhoneLink.Bluetooth;
 using iPhoneLink.Data;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppNotifications;
@@ -16,7 +15,6 @@ public partial class App : Application
     private const string ShowSignal = @"Local\iPhoneLink.Show", QuitSignal = @"Local\iPhoneLink.Quit";
     public const string BackgroundArgument = "--background";
 
-    private readonly CancellationTokenSource _stop = new();
     private EventWaitHandle? _showSignal, _quitSignal;
     private MainWindow? _window;
 
@@ -48,18 +46,16 @@ public partial class App : Application
         {
             Directory.CreateDirectory(Folder);
             var store = demo ? DemoData.CreateStore() : new MessageStore(Path.Combine(Folder, "messages.db"), LoadKey());
-            var gateway = new BluetoothGateway { ChosenPhone = store.GetMeta("phone") };
-            var sync = new SyncService(gateway, store);
-            _window = new MainWindow(store, sync, gateway, demo);
+            var links = new PhoneLinks(store, demo);
+            _window = new MainWindow(store, links, demo);
             _window.QuitRequested += () =>
             {
-                _stop.Cancel();
-                gateway.Dispose();
+                links.Dispose();
                 Environment.Exit(0);
             };
+            links.Start();
             if (!background) _window.ShowWindow();
             if (demo) return;
-            _ = Task.Run(() => sync.RunAsync(_stop.Token));
             ThreadPool.RegisterWaitForSingleObject(_showSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.ShowWindow), null, -1, false);
             ThreadPool.RegisterWaitForSingleObject(_quitSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.Quit), null, -1, true);
         }

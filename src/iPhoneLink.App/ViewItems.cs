@@ -11,9 +11,8 @@ namespace iPhoneLink.App;
 
 public static partial class Display
 {
-    /// <summary>The phone replaces media with a fixed text, because it does not share the content.</summary>
-    public static string Text(string text) =>
-        AttachmentText().IsMatch(text) ? "📷 Billede eller fil modtaget. Åbn på iPhone" : text;
+    /// <summary>The phone replaces media with a fixed text, because it does not share the content. An MMS can also have text of its own.</summary>
+    public static string Text(string text) => AttachmentText().Replace(text, "📷 Billede eller fil. Åbn på telefonen");
 
     public static string Time(DateTimeOffset time) =>
         time.Date == DateTime.Today ? time.ToString("HH:mm")
@@ -27,7 +26,7 @@ public static partial class Display
 
     private static readonly System.Globalization.CultureInfo Danish = new("da-DK");
 
-    [GeneratedRegex(@"^Attachment: \d+ \w+$")]
+    [GeneratedRegex(@"^Attachment: \d+ \w+$", RegexOptions.Multiline)]
     private static partial Regex AttachmentText();
 }
 
@@ -36,9 +35,10 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
 {
     private static readonly Dictionary<string, (byte[] Data, BitmapImage Image)> Photos = [];
 
-    public ConversationItem(Conversation c)
+    /// <param name="phone">The phone to show, or null when there is only one.</param>
+    public ConversationItem(Conversation c, Phone? phone)
     {
-        Source = c;
+        (Source, Phone) = (c, phone);
         Photo = PhotoOf(c.Key, c.Photo);
     }
 
@@ -51,6 +51,13 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     }
 
     public Conversation Source { get; }
+    public Phone? Phone { get; }
+    public string PhoneName => Phone?.Name ?? "";
+    public Visibility PhoneVisibility => Phone is null ? Visibility.Collapsed : Visibility.Visible;
+    public Brush? PhoneBrush => Phone is null ? null : PhoneBrushOf(Phone.Id);
+
+    /// <summary>Each phone has its own color.</summary>
+    public static Brush PhoneBrushOf(int phone) => (Brush)Application.Current.Resources[$"Phone{(phone - 1) % 4 + 1}Brush"];
     public string Key => Source.Key;
     public string Title => Source.Title;
     /// <summary>Initials make no sense for a bare number.</summary>
@@ -79,10 +86,10 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
         _selected = selected;
         PropertyChanged?.Invoke(this, new(nameof(TitleWeight)));
     }
-    public string AccessibleName => $"{Title}{(Source.Pinned ? ", fastgjort" : "")}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
+    public string AccessibleName => $"{Title}{(Phone is null ? "" : $" på {Phone.Name}")}{(Source.Pinned ? ", fastgjort" : "")}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
 
     public bool SameAs(ConversationItem other) =>
-        Source with { Photo = null } == other.Source with { Photo = null } && ReferenceEquals(Photo, other.Photo) && Time == other.Time;
+        Source with { Photo = null } == other.Source with { Photo = null } && Phone == other.Phone && ReferenceEquals(Photo, other.Photo) && Time == other.Time;
 
     private static BitmapImage Load(byte[] data)
     {
@@ -121,9 +128,9 @@ public sealed class MessageItem(StoredMessage message, StoredMessage? previous)
     {
         MessageStatus.Queued => " · Venter på forbindelse",
         MessageStatus.Sending => " · Sender...",
-        MessageStatus.Sent => " · Afleveret til iPhone",
+        MessageStatus.Sent => " · Afleveret til telefonen",
         MessageStatus.Failed => " · Ikke sendt",
-        MessageStatus.Uncertain => " · Måske sendt. Tjek på iPhone, før du prøver igen",
+        MessageStatus.Uncertain => " · Måske sendt. Tjek på telefonen, før du prøver igen",
         _ => ""
     };
 

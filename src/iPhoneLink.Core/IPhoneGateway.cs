@@ -1,7 +1,7 @@
 namespace iPhoneLink.Core;
 
-/// <summary>No paired phone was found.</summary>
-public sealed class PhoneNotFoundException() : IOException("No paired phone was found.");
+/// <summary>The phone is no longer paired with the PC.</summary>
+public sealed class PhoneNotFoundException() : IOException("The phone is not paired.");
 
 /// <summary>The PC has no Bluetooth adapter.</summary>
 public sealed class BluetoothMissingException() : IOException("This PC has no Bluetooth adapter.");
@@ -18,14 +18,11 @@ public sealed class PhoneAccessException() : IOException("The phone does not off
 /// <summary>Another program, typically Phone Link, holds the connection.</summary>
 public sealed class PhoneBusyException(Exception? inner = null) : IOException("Another program is using the connection.", inner);
 
-/// <summary>Access to the phone, independent of the Bluetooth implementation.</summary>
+/// <summary>Access to one phone, independent of the Bluetooth implementation.</summary>
 public interface IPhoneGateway
 {
     /// <summary>Raised when the phone reports a change in its messages.</summary>
     event Action? MessagesChanged;
-
-    /// <summary>The phone the user has chosen. If it is not set or no longer paired, the gateway picks one itself.</summary>
-    string? ChosenPhone { get; set; }
 
     Task<Stream> OpenMessagesAsync(CancellationToken ct);
     Task<Stream> OpenContactsAsync(CancellationToken ct);

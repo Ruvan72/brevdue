@@ -42,37 +42,35 @@ public sealed partial class StepMark : Grid
     }
 }
 
-/// <summary>Takes the user from a new iPhone to a working connection. Follows what happens on the phone while it is open.</summary>
+/// <summary>Takes the user from a new phone to a working connection. Follows what happens on the phones while it is open.</summary>
 public sealed partial class SetupGuide : ContentDialog
 {
-    private readonly SyncService _sync;
-    private readonly BluetoothGateway _gateway;
+    private readonly MessageStore _store;
+    private readonly PhoneLinks _links;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private PhonePairing.Search? _search;
     private TaskCompletionSource<bool>? _code;
     private RadioStatus? _radio; // null until the first check is done
-    private IReadOnlyList<PairedDevice> _phones = [];
-    private bool _checking, _pairing, _pairAnother, _updating, _closed;
+    private IReadOnlyList<PairedDevice>? _paired; // null until the first check is done
+    private bool _checking, _pairing, _adding, _closed;
     private int _checks;
 
-    public SetupGuide(SyncService sync, BluetoothGateway gateway)
+    public SetupGuide(MessageStore store, PhoneLinks links)
     {
-        (_sync, _gateway) = (sync, gateway);
+        (_store, _links) = (store, links);
         InitializeComponent();
         AutostartBox.IsChecked = Autostart.IsEnabled;
         _timer.Tick += (_, _) => Check();
         Opened += (_, _) =>
         {
-            _sync.StateChanged += OnStateChanged;
-            _sync.ContactsChanged += OnContactsChanged;
+            _links.Changed += OnChanged;
             _timer.Start();
             Check();
         };
         Closed += (_, _) =>
         {
             _closed = true;
-            _sync.StateChanged -= OnStateChanged;
-            _sync.ContactsChanged -= OnContactsChanged;
+            _links.Changed -= OnChanged;
             _timer.Stop();
             _code?.TrySetResult(false);
             StopSearch();
@@ -80,10 +78,9 @@ public sealed partial class SetupGuide : ContentDialog
         Update();
     }
 
-    private void OnStateChanged(LinkState state) => DispatcherQueue.TryEnqueue(Update);
-    private void OnContactsChanged(ContactsState state) => DispatcherQueue.TryEnqueue(Update);
+    private void OnChanged() => DispatcherQueue.TryEnqueue(Update);
 
-    /// <summary>Notices by itself when Bluetooth is turned on, or the phone is paired or given access somewhere else.</summary>
+    /// <summary>Notices by itself when Bluetooth is turned on, or a phone is paired or given access somewhere else.</summary>
     private async void Check()
     {
         if (_checking || _pairing) return;
@@ -91,34 +88,36 @@ public sealed partial class SetupGuide : ContentDialog
         try
         {
             _radio = await PhonePairing.GetRadioStatusAsync();
-            var phones = _radio == RadioStatus.On ? await _gateway.GetPhonesAsync() : [];
+            var before = _paired;
+            var paired = _radio == RadioStatus.On ? (await PhoneConnector.GetPairedAsync()).Where(p => p.IsPhone).ToList() : [];
             if (_closed || _pairing) return;
-            if (_pairAnother && phones.FirstOrDefault(p => _phones.All(known => known.Id != p.Id)) is { } added)
-            {
-                // Paired in Windows' settings instead of here.
-                _pairAnother = false;
-                _sync.UsePhone(added.Id);
-                phones = [added, .. phones.Where(p => p != added)];
-            }
-            _phones = phones;
+            _paired = paired;
+            // Paired in Windows' settings instead of here, while the user is adding a phone.
+            if (_search is not null && before is not null && paired.FirstOrDefault(p => before.All(b => b.Id != p.Id) && !IsUsed(p)) is { } added) Use(added);
             // Do not make the user wait for the next ordinary attempt. Every other check is enough.
-            var waiting = _sync.State is not (LinkState.Connected or LinkState.Connecting or LinkState.Busy)
-                || (_sync.State == LinkState.Connected && _sync.Contacts is ContactsState.AccessMissing or ContactsState.Failed);
-            if (_phones.Count > 0 && waiting && _checks++ % 2 == 0) _sync.Wake();
+            if (_checks++ % 2 == 0)
+                foreach (var link in _links.All.Where(l => l.State is not (LinkState.Connected or LinkState.Connecting or LinkState.Busy)
+                    || (l.State == LinkState.Connected && l.Sync.Contacts is ContactsState.AccessMissing or ContactsState.Failed)))
+                    link.Sync.Wake();
         }
         catch (Exception) { } // Bluetooth may be changing state right now; checked again in a moment
         finally { _checking = false; }
         Update();
     }
 
+    private bool IsUsed(PairedDevice device) => _links.All.Any(l => l.Phone.Device == device.Id);
+
+    private void Use(PairedDevice device)
+    {
+        _adding = false;
+        _links.Use(device);
+    }
+
     private void Update()
     {
         if (_closed) return;
         var on = _radio == RadioStatus.On;
-        var paired = on && _phones.Count > 0;
-        var state = _sync.State;
-        var connected = paired && state == LinkState.Connected;
-        var ready = connected && _sync.Contacts == ContactsState.Ready;
+        var links = _links.All;
 
         RadioMark.Set(_radio switch { null => StepState.Working, RadioStatus.On => StepState.Done, _ => StepState.Problem });
         RadioText.Text = _radio switch
@@ -130,44 +129,37 @@ public sealed partial class SetupGuide : ContentDialog
         Show(RadioText, RadioText.Text != "");
         Show(TurnOnButton, _radio == RadioStatus.Off);
 
-        var settled = paired && !_pairing && !_pairAnother;
-        var searching = on && !_pairing && !settled;
-        PairMark.Set(settled ? StepState.Done : on ? StepState.Working : StepState.Waiting);
-        Show(PairedPanel, settled);
-        Show(SearchPanel, searching);
-        Show(CancelPairButton, paired);
+        ShowCards(links);
+        var ready = links.Count > 0 && links.All(PhoneCard.IsReady);
+        var adding = on && !_pairing && (_adding || links.Count == 0);
+        PairMark.Set(links.Count > 0 ? (ready ? StepState.Done : links.Any(l => l.State is LinkState.AccessMissing or LinkState.PhoneNotFound) ? StepState.Problem : StepState.Working)
+            : on ? StepState.Working : StepState.Waiting);
+        Show(AddButton, on && links.Count > 0 && !adding && !_pairing);
+        Show(SearchPanel, adding);
+        Show(CancelPairButton, links.Count > 0);
+        var known = (_paired ?? []).Where(p => !IsUsed(p)).ToList();
+        // Replacing an unchanged list could swallow a click.
+        if (KnownList.ItemsSource is not List<PairedDevice> shown || !shown.SequenceEqual(known)) KnownList.ItemsSource = known;
+        Show(KnownPanel, adding && known.Count > 0);
         Show(CodePanel, _code is { Task.IsCompleted: false });
         Show(PairingText, PairingText.Text != "");
-        if (searching) StartSearch(); else StopSearch();
-        if (paired) ShowPhones();
+        if (adding) StartSearch(); else StopSearch();
 
-        // The rest is about the phone in use and would only distract while another one is being paired.
-        var showAccess = settled && state != LinkState.Busy;
-        AccessMark.Set(!showAccess ? StepState.Waiting : ready ? StepState.Done
-            : state == LinkState.AccessMissing || (connected && _sync.Contacts == ContactsState.AccessMissing) ? StepState.Problem : StepState.Working);
-        Show(AccessText, showAccess && !ready);
-        Show(AccessPanel, showAccess);
-        (var mark, MessagesText.Text) = state switch
-        {
-            LinkState.Connected => (StepState.Done, "Beskeder"),
-            LinkState.AccessMissing => (StepState.Problem, "Beskeder: slå Vis notifikationer til"),
-            LinkState.OutOfReach or LinkState.Disconnected => (StepState.Problem, "Beskeder: ingen kontakt til iPhonen lige nu"),
-            _ => (StepState.Working, "Beskeder: forbinder...")
-        };
-        MessagesMark.Set(mark);
-        (mark, ContactsText.Text) = !connected ? (StepState.Waiting, "Kontakter") : _sync.Contacts switch
-        {
-            ContactsState.Ready => (StepState.Done, "Kontakter"),
-            ContactsState.AccessMissing => (StepState.Problem, "Kontakter: slå Synkroniser kontakter til"),
-            ContactsState.Failed => (StepState.Problem, "Kontakter: kunne ikke hentes, prøver igen"),
-            _ => (StepState.Working, "Kontakter: henter, det kan tage lidt tid...")
-        };
-        ContactsMark.Set(mark);
-
-        Show(BusyStep, settled && state == LinkState.Busy);
+        Show(BusyStep, links.Any(l => l.State == LinkState.Busy));
         BusyMark.Set(StepState.Problem);
-        DoneBar.IsOpen = ready && settled;
+        DoneBar.IsOpen = ready && !adding && !_pairing;
+        DoneBar.Message = links.Count == 1 ? $"iPhoneLink er forbundet til {links[0].Name}." : "iPhoneLink er forbundet til alle dine telefoner.";
         CloseButtonText = DoneBar.IsOpen ? "Færdig" : "Luk";
+    }
+
+    /// <summary>Keeps the cards that are there, so a name being typed is not lost.</summary>
+    private void ShowCards(IReadOnlyList<PhoneLink> links)
+    {
+        foreach (var gone in PhonePanel.Children.OfType<PhoneCard>().Where(c => !links.Contains(c.Link)).ToList()) PhonePanel.Children.Remove(gone);
+        foreach (var link in links)
+            if (PhonePanel.Children.OfType<PhoneCard>().FirstOrDefault(c => c.Link == link) is { } card) card.Update();
+            else PhonePanel.Children.Add(new PhoneCard(_links, link));
+        Show(PhonePanel, links.Count > 0);
     }
 
     private static void Show(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -183,41 +175,29 @@ public sealed partial class SetupGuide : ContentDialog
     private void ClosePhoneLink_Click(object sender, RoutedEventArgs e)
     {
         MainWindow.ClosePhoneLink();
-        _sync.Wake();
+        foreach (var link in _links.All) link.Sync.Wake();
     }
 
     private void Autostart_Click(object sender, RoutedEventArgs e) => Autostart.IsEnabled = AutostartBox.IsChecked == true;
 
     // ---- Pairing ----
 
-    private void ShowPhones()
+    private void Add_Click(object sender, RoutedEventArgs e)
     {
-        PairedText.Text = $"Parret med {_phones[0].Name}.";
-        Show(PairedText, _phones.Count == 1);
-        Show(PhoneBox, _phones.Count > 1);
-        if (PhoneBox.ItemsSource is IReadOnlyList<PairedDevice> shown && shown.Select(p => p.Id).SequenceEqual(_phones.Select(p => p.Id))) return;
-        _updating = true;
-        PhoneBox.ItemsSource = _phones;
-        PhoneBox.SelectedIndex = 0; // the one in use
-        _updating = false;
-    }
-
-    private void PhoneBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_updating && PhoneBox.SelectedItem is PairedDevice phone) _sync.UsePhone(phone.Id);
-    }
-
-    private void PairAnother_Click(object sender, RoutedEventArgs e)
-    {
-        _pairAnother = true;
+        _adding = true;
         Update();
     }
 
     private void CancelPair_Click(object sender, RoutedEventArgs e)
     {
-        _pairAnother = false;
+        _adding = false;
         PairingText.Text = "";
         Update();
+    }
+
+    private void Known_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is PairedDevice device) Use(device);
     }
 
     private void StartSearch()
@@ -251,13 +231,15 @@ public sealed partial class SetupGuide : ContentDialog
         try { status = await PhonePairing.PairAsync(device.Id, ConfirmCodeAsync); }
         catch (Exception) { status = DevicePairingResultStatus.Failed; }
         _code?.TrySetResult(false); // the phone gave up while the code was shown
-        _pairing = false;
         var success = status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired;
         if (success)
         {
-            _pairAnother = false;
-            _sync.UsePhone(device.Id); // also when the guide was closed in the meantime
+            PairedDevice phone;
+            try { phone = await PhoneConnector.DescribeAsync(device.Id); }
+            catch (Exception) { phone = new(device.Id, device.Name, false, true, device.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)); }
+            Use(phone with { Name = device.Name }); // also when the guide was closed in the meantime
         }
+        _pairing = false;
         if (_closed) return;
         PairingText.Text = success ? "" : status switch
         {

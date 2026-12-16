@@ -13,24 +13,32 @@ public enum MessageStatus
     /// <summary>Definitely not sent.</summary>
     Failed = 4,
     /// <summary>The link broke while sending, so the phone may or may not have sent it.</summary>
-    Uncertain = 5
+    Uncertain = 5,
+    /// <summary>Written on the phone itself.</summary>
+    SentOnPhone = 6
 }
+
+/// <summary>A phone the app uses or has used. Device is the Bluetooth id, or empty until it is known which phone older messages came from.</summary>
+public sealed record Phone(int Id, string Device, string Name, bool IsIPhone, bool InUse);
 
 public sealed record StoredMessage(long Id, string Conversation, string Address, string? Name, string Text, DateTimeOffset Time, MessageStatus Status)
 {
     public bool IsOutgoing => Status != MessageStatus.Received;
 }
 
-public sealed record Conversation(string Key, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo, bool Pinned);
+public sealed record Conversation(string Key, int Phone, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo, bool Pinned);
 
 public sealed record ContactEntry(string Key, string Number, string Name);
 
-/// <summary>Encrypted local storage. Safe to use from several threads.</summary>
+/// <summary>
+/// Encrypted local storage. Safe to use from several threads.
+/// A conversation belongs to one person on one phone; its key is "phone:person", such as "1:+4512345678".
+/// </summary>
 public sealed class MessageStore : IDisposable
 {
     private readonly SqliteConnection _db;
     private readonly Lock _lock = new();
-    private string? _region;
+    private readonly Dictionary<int, string> _regions = [];
 
     public MessageStore(string path, string password)
     {
@@ -39,9 +47,11 @@ public sealed class MessageStore : IDisposable
         _db.Open();
         _db.CreateFunction("contains_ci", (string? text, string? part) =>
             text is not null && part is not null && text.Contains(part, StringComparison.CurrentCultureIgnoreCase));
+        _db.CreateFunction("person", (string? conversation) => conversation?[(conversation.IndexOf(':') + 1)..], isDeterministic: true);
+        _db.CreateFunction("phone_of", (string? conversation) => conversation is null ? 0 : PhoneOf(conversation), isDeterministic: true);
+        Execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+        var existed = Scalar("SELECT 1 FROM sqlite_master WHERE name = 'messages'") is not null;
         Execute("""
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
             CREATE TABLE IF NOT EXISTS messages(
                 id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, address TEXT NOT NULL, name TEXT, text TEXT NOT NULL,
                 time INTEGER NOT NULL, status INTEGER NOT NULL, unread INTEGER NOT NULL, dedupe TEXT UNIQUE);
@@ -51,24 +61,116 @@ public sealed class MessageStore : IDisposable
             CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, address TEXT NOT NULL, text TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pins(conversation TEXT PRIMARY KEY, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS phones(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, iphone INTEGER NOT NULL, in_use INTEGER NOT NULL);
             """);
         // Added after the first version: 1 = read here, but the phone has not been told yet.
         if (Scalar("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'tell_phone'") is null)
             Execute("ALTER TABLE messages ADD COLUMN tell_phone INTEGER NOT NULL DEFAULT 0");
+        const int currentVersion = 1;
+        if (Convert.ToInt32(Scalar("PRAGMA user_version")) < currentVersion) AddPhones(existed ? path : null);
         // A message that was being sent when the app died may have gone out, so it is never resent automatically.
         Execute("UPDATE messages SET status = 5 WHERE status = 2");
-        _region = GetMeta("region");
+        foreach (var phone in GetPhones())
+            if (GetMeta($"region:{phone.Id}") is { } region) _regions[phone.Id] = region;
     }
 
-    /// <summary>The conversation an address belongs to.</summary>
-    public string KeyFor(string address) => PhoneAddress.Normalize(address, _region);
+    /// <summary>Version 1: the app can use several phones. Everything from before belongs to the only phone there was.</summary>
+    private void AddPhones(string? existing)
+    {
+        if (existing is not null)
+        {
+            // Copied first, so nothing can be lost if the change goes wrong.
+            Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+            using var from = new FileStream(existing, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var to = File.Create(Path.Combine(Path.GetDirectoryName(existing)!, "messages-backup.db"));
+            from.CopyTo(to);
+        }
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            Execute("ALTER TABLE contacts ADD COLUMN phone INTEGER NOT NULL DEFAULT 1");
+            if (existing is not null)
+                Execute("""
+                    INSERT INTO phones SELECT 1, COALESCE((SELECT value FROM meta WHERE key = 'phone'), ''), 'iPhone', 1, 1
+                    WHERE EXISTS (SELECT 1 FROM messages) OR EXISTS (SELECT 1 FROM drafts) OR EXISTS (SELECT 1 FROM pins) OR EXISTS (SELECT 1 FROM meta WHERE key IN ('phone', 'imported'));
+                    UPDATE messages SET conversation = '1:' || conversation, dedupe = '1:' || dedupe;
+                    UPDATE drafts SET conversation = '1:' || conversation;
+                    UPDATE pins SET conversation = '1:' || conversation;
+                    UPDATE meta SET key = key || ':1' WHERE key IN ('imported', 'contacts', 'region');
+                    DELETE FROM meta WHERE key = 'phone';
+                    """);
+            Execute("PRAGMA user_version = 1");
+            transaction.Commit();
+        }
+    }
 
-    /// <summary>Returns the stored message, or null if it is already known.</summary>
-    public StoredMessage? AddIncoming(string address, string? name, string text, DateTimeOffset time, bool isRead, string dedupe)
+    // ---- Phones ----
+
+    public IReadOnlyList<Phone> GetPhones()
     {
         lock (_lock)
         {
-            var key = KeyFor(address);
+            using var c = Command("SELECT id, device, name, iphone, in_use FROM phones ORDER BY id");
+            using var r = c.ExecuteReader();
+            var list = new List<Phone>();
+            while (r.Read()) list.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4)));
+            return list;
+        }
+    }
+
+    /// <summary>Starts using a phone. A phone that was used before gets its conversations back.</summary>
+    public Phone UsePhone(string device, string name, bool isIPhone)
+    {
+        lock (_lock)
+        {
+            var phones = GetPhones();
+            var known = phones.FirstOrDefault(p => p.Device == device)
+                ?? (isIPhone ? phones.FirstOrDefault(p => p.Device == "") : null); // older messages always came from an iPhone
+            if (known is null)
+            {
+                var id = Convert.ToInt32(Scalar("INSERT INTO phones(device, name, iphone, in_use) VALUES($device, $name, $iphone, 1) RETURNING id",
+                    ("$device", device), ("$name", name), ("$iphone", isIPhone ? 1 : 0)));
+                // A good guess until the phone's own contacts are known, so numbers are spelled the same way from the start.
+                if (_regions.Count > 0) SetRegion(id, _regions.MinBy(r => r.Key).Value);
+                return new(id, device, name, isIPhone, true);
+            }
+            Execute("UPDATE phones SET device = $device, name = CASE WHEN device = '' THEN $name ELSE name END, in_use = 1 WHERE id = $id",
+                ("$device", device), ("$name", name), ("$id", known.Id));
+            return GetPhones().First(p => p.Id == known.Id);
+        }
+    }
+
+    /// <summary>Keeps the phone's messages. What was waiting to be sent must not go out if the phone is used again later.</summary>
+    public void StopUsingPhone(int id)
+    {
+        Execute("UPDATE phones SET in_use = 0 WHERE id = $id", ("$id", id));
+        Execute("UPDATE messages SET status = 4 WHERE status = 1 AND phone_of(conversation) = $id", ("$id", id));
+    }
+
+    public void RenamePhone(int id, string name) => Execute("UPDATE phones SET name = $name WHERE id = $id", ("$name", name), ("$id", id));
+
+    private void SetRegion(int phone, string region)
+    {
+        _regions[phone] = region;
+        SetMeta($"region:{phone}", region);
+    }
+
+    public static int PhoneOf(string conversation) => int.TryParse(conversation.AsSpan(0, Math.Max(0, conversation.IndexOf(':'))), out var id) ? id : 0;
+
+    /// <summary>The person, spelled the same way no matter how the address was written.</summary>
+    private string PersonFor(int phone, string address) => PhoneAddress.Normalize(address, _regions.GetValueOrDefault(phone));
+
+    /// <summary>The conversation with an address on a phone.</summary>
+    public string KeyFor(int phone, string address) => $"{phone}:{PersonFor(phone, address)}";
+
+    // ---- Messages ----
+
+    /// <summary>Returns the stored message, or null if it is already known.</summary>
+    public StoredMessage? AddIncoming(int phone, string address, string? name, string text, DateTimeOffset time, bool isRead, string dedupe)
+    {
+        lock (_lock)
+        {
+            var key = KeyFor(phone, address);
             using var c = Command("""
                 INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe)
                 VALUES($key, $address, $name, $text, $time, 0, $unread, $dedupe) ON CONFLICT(dedupe) DO NOTHING RETURNING id
@@ -78,14 +180,36 @@ public sealed class MessageStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds a message from the phone's list of sent messages. A message sent from the PC is also in that list,
+    /// so it is recognised by its text and time, which also settles whether an uncertain one went out.
+    /// </summary>
+    public void AddSent(int phone, string address, string? name, string text, DateTimeOffset time, string dedupe)
+    {
+        static string Plain(string s) => s.ReplaceLineEndings("\n").Trim();
+        lock (_lock)
+        {
+            var key = KeyFor(phone, address);
+            // It can have waited in the queue for up to an hour, and the clocks may differ a little.
+            var own = ReadMessages("WHERE conversation = $key AND dedupe IS NULL AND status IN (3, 5) AND time BETWEEN $from AND $to ORDER BY time, id",
+                ("$key", key), ("$from", time.AddMinutes(-65).ToUnixTimeMilliseconds()), ("$to", time.AddMinutes(2).ToUnixTimeMilliseconds()))
+                .FirstOrDefault(m => Plain(m.Text) == Plain(text));
+            if (own is not null) Execute("UPDATE messages SET dedupe = $dedupe, status = 3 WHERE id = $id", ("$dedupe", dedupe), ("$id", own.Id));
+            else Execute("""
+                INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe)
+                VALUES($key, $address, $name, $text, $time, 6, 0, $dedupe) ON CONFLICT(dedupe) DO NOTHING
+                """, ("$key", key), ("$address", address), ("$name", name), ("$text", text), ("$time", time.ToUnixTimeMilliseconds()), ("$dedupe", dedupe));
+        }
+    }
+
     public bool IsKnown(string dedupe) => Scalar("SELECT 1 FROM messages WHERE dedupe = $d", ("$d", dedupe)) is not null;
 
     /// <summary>Queues a message and removes its draft in one transaction, so the text always exists in one of the places.</summary>
-    public StoredMessage Queue(string address, string text)
+    public StoredMessage Queue(int phone, string address, string text)
     {
         lock (_lock)
         {
-            var key = KeyFor(address);
+            var key = KeyFor(phone, address);
             var now = DateTimeOffset.Now;
             using var transaction = _db.BeginTransaction();
             using var c = Command("""
@@ -98,9 +222,10 @@ public sealed class MessageStore : IDisposable
         }
     }
 
-    public StoredMessage? NextQueued()
+    /// <summary>Only from this phone, so a message never goes out from another number than the one it was written for.</summary>
+    public StoredMessage? NextQueued(int phone)
     {
-        lock (_lock) return ReadMessages("WHERE status = 1 ORDER BY time, id LIMIT 1").FirstOrDefault();
+        lock (_lock) return ReadMessages("WHERE status = 1 AND phone_of(conversation) = $phone ORDER BY time, id LIMIT 1", ("$phone", phone)).FirstOrDefault();
     }
 
     public void SetStatus(long id, MessageStatus status) =>
@@ -148,9 +273,12 @@ public sealed class MessageStore : IDisposable
 
     public int CountUnread() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM messages WHERE unread = 1"));
 
-    public void SaveDraft(string address, string text)
+    public bool HasUnread(int phone) =>
+        Scalar("SELECT 1 FROM messages WHERE unread = 1 AND phone_of(conversation) = $phone LIMIT 1", ("$phone", phone)) is not null;
+
+    public void SaveDraft(int phone, string address, string text)
     {
-        var key = KeyFor(address);
+        var key = KeyFor(phone, address);
         if (text.Length == 0) Execute("DELETE FROM drafts WHERE conversation = $key", ("$key", key));
         else Execute("INSERT INTO drafts VALUES($key, $address, $text) ON CONFLICT(conversation) DO UPDATE SET text = $text",
             ("$key", key), ("$address", address), ("$text", text));
@@ -160,9 +288,9 @@ public sealed class MessageStore : IDisposable
         Scalar("SELECT text FROM drafts WHERE conversation = $key", ("$key", conversation)) as string ?? "";
 
     /// <summary>Pinned conversations stay at the top, sorted by name.</summary>
-    public void SetPinned(string address, bool pinned)
+    public void SetPinned(int phone, string address, bool pinned)
     {
-        var key = KeyFor(address);
+        var key = KeyFor(phone, address);
         if (pinned) Execute("INSERT INTO pins(conversation, address) VALUES($key, $address) ON CONFLICT(conversation) DO NOTHING",
             ("$key", key), ("$address", address));
         else Execute("DELETE FROM pins WHERE conversation = $key", ("$key", key));
@@ -170,8 +298,8 @@ public sealed class MessageStore : IDisposable
 
     public bool IsPinned(string conversation) => Scalar("SELECT 1 FROM pins WHERE conversation = $key", ("$key", conversation)) is not null;
 
-    /// <summary>Pinned conversations first by name, then the others newest first, including those that only have a draft or a pin.</summary>
-    public IReadOnlyList<Conversation> GetConversations(string search = "")
+    /// <summary>Pinned conversations first by name, then the others newest first, including those that only have a draft or a pin. Phone 0 means all phones.</summary>
+    public IReadOnlyList<Conversation> GetConversations(string search = "", int phone = 0)
     {
         lock (_lock)
         {
@@ -190,20 +318,22 @@ public sealed class MessageStore : IDisposable
                     SELECT conversation, address, NULL, '', NULL, 0 FROM pins
                     WHERE conversation NOT IN (SELECT conversation FROM messages UNION SELECT conversation FROM drafts)),
                 titled AS (
-                    SELECT r.*, COALESCE((SELECT name FROM contacts WHERE key = r.key AND name <> '' LIMIT 1), NULLIF(r.any_name, ''), r.address) AS title,
+                    SELECT r.*, COALESCE((SELECT name FROM contacts WHERE key = person(r.key) AND name <> '' ORDER BY phone = phone_of(r.key) DESC LIMIT 1),
+                                         NULLIF(r.any_name, ''), r.address) AS title,
                            COALESCE((SELECT text FROM drafts WHERE conversation = r.key), '') AS draft,
-                           (SELECT photo FROM contacts WHERE key = r.key AND photo IS NOT NULL LIMIT 1) AS photo,
+                           (SELECT photo FROM contacts WHERE key = person(r.key) AND photo IS NOT NULL ORDER BY phone = phone_of(r.key) DESC LIMIT 1) AS photo,
                            EXISTS (SELECT 1 FROM pins WHERE conversation = r.key) AS pinned
                     FROM rows r)
                 SELECT key, address, title, text, time, unread_count, draft, photo, pinned FROM titled
-                WHERE $search = '' OR contains_ci(title, $search) OR contains_ci(address, $search)
-                   OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = titled.key AND contains_ci(m.text, $search))
+                WHERE ($phone = 0 OR phone_of(key) = $phone)
+                  AND ($search = '' OR contains_ci(title, $search) OR contains_ci(address, $search)
+                       OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = titled.key AND contains_ci(m.text, $search)))
                 ORDER BY time IS NULL DESC, time DESC
-                """, ("$search", search.Trim()));
+                """, ("$search", search.Trim()), ("$phone", phone));
             using var r = c.ExecuteReader();
             var list = new List<Conversation>();
             while (r.Read())
-                list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
+                list.Add(new(r.GetString(0), PhoneOf(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3),
                     r.IsDBNull(4) ? null : ToTime(r.GetInt64(4)), r.GetInt32(5), r.GetString(6),
                     r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7), r.GetBoolean(8)));
             // Sorted here because SQLite does not know the order of Danish letters.
@@ -211,59 +341,65 @@ public sealed class MessageStore : IDisposable
         }
     }
 
-    public void ReplaceContacts(IEnumerable<Contact> contacts)
+    // ---- Contacts. Each phone has its own, but names are also looked up in those of the other phones. ----
+
+    public void ReplaceContacts(int phone, IEnumerable<Contact> contacts)
     {
         // Normalising hundreds of numbers is slow, so it happens outside the lock.
         var all = contacts.ToList();
-        if (PhoneAddress.GuessRegion(all.SelectMany(c => c.PhoneNumbers)) is { } region && region != _region) ChangeRegion(region);
+        if (PhoneAddress.GuessRegion(all.SelectMany(c => c.PhoneNumbers)) is { } region && region != _regions.GetValueOrDefault(phone)) ChangeRegion(phone, region);
         var rows = all.SelectMany(c => c.PhoneNumbers.Concat(c.Emails)
-            .Select(a => (Key: KeyFor(a), Address: a, c.Name, c.Photo))).ToList();
+            .Select(a => (Key: PersonFor(phone, a), Address: a, c.Name, c.Photo))).ToList();
         lock (_lock)
         {
             using var transaction = _db.BeginTransaction();
-            Execute("DELETE FROM contacts");
+            Execute("DELETE FROM contacts WHERE phone = $phone", ("$phone", phone));
             foreach (var row in rows)
-                Execute("INSERT INTO contacts VALUES($key, $number, $name, $photo)",
-                    ("$key", row.Key), ("$number", row.Address), ("$name", row.Name), ("$photo", row.Photo));
+                Execute("INSERT INTO contacts(phone, key, number, name, photo) VALUES($phone, $key, $number, $name, $photo)",
+                    ("$phone", phone), ("$key", row.Key), ("$number", row.Address), ("$name", row.Name), ("$photo", row.Photo));
             transaction.Commit();
         }
     }
 
     /// <summary>Moves existing messages, drafts and pins to the keys they get with the right country.</summary>
-    private void ChangeRegion(string region)
+    private void ChangeRegion(int phone, string region)
     {
         lock (_lock)
         {
-            _region = region;
             using var transaction = _db.BeginTransaction();
+            SetRegion(phone, region);
+            var own = ("$phone", (object?)phone);
             foreach (var table in new[] { "messages", "drafts", "pins" })
             {
                 var addresses = new List<string>();
-                using (var c = Command($"SELECT DISTINCT address FROM {table}"))
+                using (var c = Command($"SELECT DISTINCT address FROM {table} WHERE phone_of(conversation) = $phone", own))
                 using (var r = c.ExecuteReader())
                     while (r.Read()) addresses.Add(r.GetString(0));
                 // OR IGNORE: if both spellings have a draft, neither is overwritten.
                 foreach (var address in addresses)
-                    Execute($"UPDATE OR IGNORE {table} SET conversation = $key WHERE address = $address", ("$key", KeyFor(address)), ("$address", address));
+                    Execute($"UPDATE OR IGNORE {table} SET conversation = $key WHERE address = $address AND phone_of(conversation) = $phone",
+                        ("$key", KeyFor(phone, address)), ("$address", address), own);
                 // Two spellings of one person were both pinned: keep one.
                 if (table == "pins")
                     foreach (var address in addresses)
-                        Execute("DELETE FROM pins WHERE address = $address AND conversation <> $key", ("$key", KeyFor(address)), ("$address", address));
+                        Execute("DELETE FROM pins WHERE address = $address AND phone_of(conversation) = $phone AND conversation <> $key",
+                            ("$key", KeyFor(phone, address)), ("$address", address), own);
             }
-            SetMeta("region", region);
             transaction.Commit();
         }
     }
 
-    public IReadOnlyList<ContactEntry> FindContacts(string search, int max = 8)
+    /// <summary>From all phones, as a person can be written to from another phone than the one that knows the name.</summary>
+    public IReadOnlyList<ContactEntry> FindContacts(string search, int phone, int max = 8)
     {
         lock (_lock)
         {
             using var c = Command("""
                 SELECT key, number, name FROM contacts
-                WHERE contains_ci(name, $s) OR contains_ci(REPLACE(number, ' ', ''), REPLACE($s, ' ', '')) OR contains_ci(key, REPLACE($s, ' ', ''))
+                WHERE (contains_ci(name, $s) OR contains_ci(REPLACE(number, ' ', ''), REPLACE($s, ' ', '')) OR contains_ci(key, REPLACE($s, ' ', '')))
+                  AND (phone = $phone OR NOT EXISTS (SELECT 1 FROM contacts own WHERE own.key = contacts.key AND own.phone = $phone))
                 GROUP BY key, name ORDER BY name COLLATE NOCASE LIMIT $max
-                """, ("$s", search.Trim()), ("$max", max));
+                """, ("$s", search.Trim()), ("$phone", phone), ("$max", max));
             using var r = c.ExecuteReader();
             var list = new List<ContactEntry>();
             while (r.Read()) list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2)));
@@ -271,16 +407,16 @@ public sealed class MessageStore : IDisposable
         }
     }
 
-    public string GetTitle(string address)
+    public string GetTitle(int phone, string address)
     {
-        var key = KeyFor(address);
-        return Scalar("SELECT name FROM contacts WHERE key = $key AND name <> '' LIMIT 1", ("$key", key)) as string
+        var key = KeyFor(phone, address);
+        return Scalar("SELECT name FROM contacts WHERE key = person($key) AND name <> '' ORDER BY phone = $phone DESC LIMIT 1", ("$key", key), ("$phone", phone)) as string
             ?? Scalar("SELECT name FROM messages WHERE conversation = $key AND name <> '' LIMIT 1", ("$key", key)) as string
             ?? address;
     }
 
     public byte[]? GetPhoto(string conversation) =>
-        Scalar("SELECT photo FROM contacts WHERE key = $key AND photo IS NOT NULL LIMIT 1", ("$key", conversation)) as byte[];
+        Scalar("SELECT photo FROM contacts WHERE key = person($key) AND photo IS NOT NULL ORDER BY phone = phone_of($key) DESC LIMIT 1", ("$key", conversation)) as byte[];
 
     public string? GetMeta(string key) => Scalar("SELECT value FROM meta WHERE key = $key", ("$key", key)) as string;
 

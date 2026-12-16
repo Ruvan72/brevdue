@@ -6,7 +6,7 @@ using iPhoneLink.Core.Obex;
 namespace iPhoneLink.Core.Map;
 
 public sealed record MapMessageInfo(string Handle, string Type, string Subject, string DateTime,
-    string? SenderName, string? SenderAddress, bool IsRead, int AttachmentSize);
+    string? SenderName, string? SenderAddress, string? RecipientName, string? RecipientAddress, bool IsRead, int AttachmentSize);
 
 /// <summary>Message Access Profile client: lists, reads and sends messages through the phone.</summary>
 public sealed class MapClient(Stream stream) : IAsyncDisposable
@@ -28,14 +28,15 @@ public sealed class MapClient(Stream stream) : IAsyncDisposable
         return ParseListing(result.Body);
     }
 
-    public async Task<BMessage> GetAsync(string handle, CancellationToken ct = default) =>
-        BMessage.Parse(await GetRawAsync(handle, ct));
+    /// <summary>Attachments can be left out, as whole pictures would take long to transfer.</summary>
+    public async Task<BMessage> GetAsync(string handle, bool attachments = true, CancellationToken ct = default) =>
+        BMessage.Parse(await GetRawAsync(handle, attachments, ct));
 
-    public async Task<byte[]> GetRawAsync(string handle, CancellationToken ct = default)
+    public async Task<byte[]> GetRawAsync(string handle, bool attachments = true, CancellationToken ct = default)
     {
         var result = await _obex.GetAsync([
             ObexHeader.Type("x-bt/message"), ObexHeader.Name(handle),
-            AppParams.Header(AppParams.U8(0x0A, 1), AppParams.U8(0x14, 1))], ct); // attachments on, UTF-8
+            AppParams.Header(AppParams.U8(0x0A, attachments ? (byte)1 : (byte)0), AppParams.U8(0x14, 1))], ct); // attachments, UTF-8
         return result.Body;
     }
 
@@ -63,6 +64,7 @@ public sealed class MapClient(Stream stream) : IAsyncDisposable
             (string?)m.Attribute("handle") ?? "", (string?)m.Attribute("type") ?? "",
             (string?)m.Attribute("subject") ?? "", (string?)m.Attribute("datetime") ?? "",
             (string?)m.Attribute("sender_name"), (string?)m.Attribute("sender_addressing"),
+            (string?)m.Attribute("recipient_name"), (string?)m.Attribute("recipient_addressing"),
             (string?)m.Attribute("read") == "yes",
             int.TryParse((string?)m.Attribute("attachment_size"), out var size) ? size : 0))];
 

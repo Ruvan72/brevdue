@@ -41,6 +41,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -78,7 +79,14 @@
                 <FontIcon Glyph="&#xE721;" FontSize="16" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
             </Grid>
-            <ListView x:Name="ConversationList" Grid.Row="3" Margin="-4,0" SelectionMode="Single"
+            <!-- Only with several phones -->
+            <Grid x:Name="FilterRow" Grid.Row="3" Margin="-4,-6,0,-6" Visibility="Collapsed">
+                <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"
+                              Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                    <SelectorBar x:Name="FilterBar" SelectionChanged="FilterBar_SelectionChanged" AutomationProperties.Name="Vis samtaler fra" />
+                </ScrollViewer>
+            </Grid>
+            <ListView x:Name="ConversationList" Grid.Row="4" Margin="-4,0" SelectionMode="Single"
                       SelectionChanged="ConversationList_SelectionChanged" ContextRequested="ConversationList_ContextRequested">
                 <ListView.Resources>
                     <ResourceDictionary>
@@ -118,9 +126,18 @@
                                        Visibility="{x:Bind local:SidePanel.CompactBadge(Unread, local:SidePanel.Current.IsCompact), Mode=OneWay}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
                                 <TextBlock Text="{x:Bind Title}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" FontWeight="{x:Bind TitleWeight, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{x:Bind Preview}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxLines="1"
-                                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="{x:Bind PhoneBrush}" Visibility="{x:Bind PhoneVisibility}" CornerRadius="4" Padding="5,0,5,1" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind PhoneName}" FontSize="11" MaxWidth="90" TextTrimming="CharacterEllipsis" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Preview}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                               Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
                             </StackPanel>
                             <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
                                 <TextBlock Text="{x:Bind Time}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
@@ -139,7 +156,7 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <Grid Grid.Row="4" ColumnSpacing="4" Margin="0,-4,0,0" Padding="4,8,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <Grid Grid.Row="5" ColumnSpacing="4" Margin="0,-4,0,0" Padding="4,8,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -150,7 +167,7 @@
                 <TextBlock x:Name="StatusText" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
                 <Button Grid.Column="2" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="Setup_Click"
                         Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}"
-                        AutomationProperties.Name="Opsæt iPhone" ToolTipService.ToolTip="Opsæt iPhone">
+                        AutomationProperties.Name="Opsæt telefoner" ToolTipService.ToolTip="Opsæt telefoner">
                     <FontIcon Glyph="&#xE8EA;" FontSize="16" />
                 </Button>
                 <Button Grid.Column="3" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="About_Click"
@@ -180,8 +197,13 @@
                     <PersonPicture x:Name="HeaderPicture" Width="52" Height="52" AutomationProperties.AccessibilityView="Raw" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="HeaderTitle" FontSize="{x:Bind local:TextSizes.Current.Title, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" FontWeight="Bold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="HeaderAddress" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock x:Name="HeaderAddress" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Border x:Name="HeaderPhone" CornerRadius="4" Padding="6,1,6,2" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="HeaderPhoneName" FontSize="12" />
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
                     <!-- Shown while the search text occurs in the open conversation -->
                     <StackPanel x:Name="HitBar" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">
@@ -221,19 +243,32 @@
                         </Button.Flyout>
                     </Button>
                 </Grid>
-                <AutoSuggestBox x:Name="RecipientBox" Header="Til" PlaceholderText="Skriv et navn eller nummer, og tryk Enter"
-                                Visibility="Collapsed" TextMemberPath="Name"
-                                TextChanged="RecipientBox_TextChanged" QuerySubmitted="RecipientBox_QuerySubmitted">
-                    <AutoSuggestBox.ItemTemplate>
-                        <DataTemplate x:DataType="local:ContactSuggestion">
-                            <StackPanel Padding="0,6">
-                                <TextBlock Text="{x:Bind Name}" />
-                                <TextBlock Text="{x:Bind Number}" Style="{StaticResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </AutoSuggestBox.ItemTemplate>
-                </AutoSuggestBox>
+                <Grid x:Name="NewHeader" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="FromBox" Header="Fra" MinWidth="140" MaxWidth="220">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:PhoneLink">
+                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <AutoSuggestBox x:Name="RecipientBox" Grid.Column="1" Header="Til" PlaceholderText="Skriv et navn eller nummer, og tryk Enter"
+                                    TextMemberPath="Name"
+                                    TextChanged="RecipientBox_TextChanged" QuerySubmitted="RecipientBox_QuerySubmitted">
+                        <AutoSuggestBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:ContactSuggestion">
+                                <StackPanel Padding="0,6">
+                                    <TextBlock Text="{x:Bind Name}" />
+                                    <TextBlock Text="{x:Bind Number}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </AutoSuggestBox.ItemTemplate>
+                    </AutoSuggestBox>
+                </Grid>
             </Grid>
 
             <ListView x:Name="MessageList" Grid.Row="1" SelectionMode="None" Padding="16,0" ContainerContentChanging="MessageList_ContainerContentChanging">

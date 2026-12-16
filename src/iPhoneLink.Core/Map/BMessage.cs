@@ -53,6 +53,7 @@ public sealed record BMessage(string Type, bool IsRead, string Folder, string? S
                 case "TEL" or "EMAIL" when !inEnvelope && value != "": address ??= value; break;
             }
         }
-        return new(type, status.Equals("READ", StringComparison.OrdinalIgnoreCase), folder, name, address, string.Join("\n", text));
+        var content = string.Join("\n", text);
+        return new(type, status.Equals("READ", StringComparison.OrdinalIgnoreCase), folder, name, address, type == "MMS" ? MmsText.Parse(content) : content);
     }
 }

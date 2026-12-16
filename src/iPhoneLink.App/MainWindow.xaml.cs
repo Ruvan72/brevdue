@@ -26,8 +26,7 @@ public sealed record ContactSuggestion(string Name, string Number);
 public sealed partial class MainWindow : Window
 {
     private readonly MessageStore _store;
-    private readonly SyncService _sync;
-    private readonly BluetoothGateway _gateway;
+    private readonly PhoneLinks _links;
     private readonly ObservableCollection<ConversationItem> _conversations = [];
     private readonly ObservableCollection<MessageItem> _messages = [];
     private readonly TaskbarIcon _tray;
@@ -35,7 +34,11 @@ public sealed partial class MainWindow : Window
     private readonly string _iconFile = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
     private System.Drawing.Icon? _trayIcon;
     private string? _address; // recipient of the open conversation
+    private int _phone; // the phone it belongs to
+    private int _filter; // only conversations on this phone; 0 is all
+    private IReadOnlyDictionary<int, Phone> _phones = new Dictionary<int, Phone>(); // also those no longer in use
     private string? _key;
+    private bool _updatingFilter;
     private bool _updatingList, _active, _quitting, _dragging, _dialogOpen, _setupOffered, _contactsHelpClosed, _maximizeWhenShown;
     private double _widthBeforeDrag;
     private Border? _visiblePin;
@@ -47,13 +50,13 @@ public sealed partial class MainWindow : Window
     private int _hit; // the one the user has come to
     private (string? Conversation, string Text) _searched;
 
-    private LinkState _state;
+    private PhoneLink? _helpPhone; // the one the banner is about
 
     public event Action? QuitRequested;
 
-    public MainWindow(MessageStore store, SyncService sync, BluetoothGateway gateway, bool demo)
+    public MainWindow(MessageStore store, PhoneLinks links, bool demo)
     {
-        (_store, _sync, _gateway) = (store, sync, gateway);
+        (_store, _links) = (store, links);
         InitializeComponent();
         ConversationList.ItemsSource = _conversations;
         MessageList.ItemsSource = _messages;
@@ -114,7 +117,7 @@ public sealed partial class MainWindow : Window
                 Items =
                 {
                     new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
-                    new MenuFlyoutItem { Text = "Opsæt iPhone", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
+                    new MenuFlyoutItem { Text = "Opsæt telefoner", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
                     autostart,
                     new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
                     new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
@@ -128,10 +131,9 @@ public sealed partial class MainWindow : Window
         CreateTrayIcon();
 
         // Sync events arrive on background threads. None of them change the text in the composer.
-        _sync.DataChanged += QueueRefresh;
-        _sync.StateChanged += state => DispatcherQueue.TryEnqueue(() => ShowState(state));
-        _sync.ContactsChanged += _ => DispatcherQueue.TryEnqueue(() => ShowState(_sync.State));
-        _sync.MessageArrived += message => DispatcherQueue.TryEnqueue(() => Notify(message));
+        _links.DataChanged += QueueRefresh;
+        _links.Changed += () => DispatcherQueue.TryEnqueue(ShowState);
+        _links.MessageArrived += (link, message) => DispatcherQueue.TryEnqueue(() => Notify(link, message));
         if (!demo)
         {
             AppNotificationManager.Default.NotificationInvoked += (_, e) => DispatcherQueue.TryEnqueue(() => OnNotification(e));
@@ -139,9 +141,9 @@ public sealed partial class MainWindow : Window
         }
 
         Root.Loaded += (_, _) => OfferSetup();
-        ShowState(demo ? LinkState.Connected : _sync.State);
+        ShowState();
         Refresh();
-        if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source.Address);
+        if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source);
         else CloseConversation();
     }
 
@@ -201,11 +203,17 @@ public sealed partial class MainWindow : Window
 
     private void TogglePanel()
     {
-        // A hidden search box must not keep filtering the list.
-        if (!SidePanel.Current.IsCompact) SearchBox.Text = "";
+        if (!SidePanel.Current.IsCompact) ShowEveryone();
         SidePanel.Current.Set(SidePanel.Current.ExpandedWidth, !SidePanel.Current.IsCompact);
         ApplyPanel();
         SavePanel();
+    }
+
+    /// <summary>A hidden search box or choice of phone must not keep filtering the list.</summary>
+    private void ShowEveryone()
+    {
+        if (SearchBox.Text != "") SearchBox.Text = "";
+        if (_filter != 0) FilterBar.SelectedItem = FilterBar.Items[0];
     }
 
     private void TogglePanel_Click(object sender, RoutedEventArgs e) => TogglePanel();
@@ -222,7 +230,7 @@ public sealed partial class MainWindow : Window
         if (!_dragging) return;
         // Leave room for the conversation.
         SidePanel.Current.DragTo(Math.Min(e.GetCurrentPoint(Root).Position.X, Root.ActualWidth - 360), _widthBeforeDrag);
-        if (SidePanel.Current.IsCompact && SearchBox.Text != "") SearchBox.Text = "";
+        if (SidePanel.Current.IsCompact) ShowEveryone();
         ApplyPanel();
     }
 
@@ -273,14 +281,15 @@ public sealed partial class MainWindow : Window
         if (_address is not null)
         {
             // Learning the country from the contacts can change the key.
-            _key = _store.KeyFor(_address);
-            if (_active && _store.MarkRead(_key)) _sync.Wake();
-            HeaderTitle.Text = _store.GetTitle(_address);
+            _key = _store.KeyFor(_phone, _address);
+            if (_active && _store.MarkRead(_key)) _links.Find(_phone)?.Sync.Wake();
+            HeaderTitle.Text = _store.GetTitle(_phone, _address);
             HeaderPicture.DisplayName = ConversationItem.InitialsOf(HeaderTitle.Text);
             HeaderPicture.ProfilePicture = ConversationItem.PhotoOf(_key, _store.GetPhoto(_key));
         }
 
-        var items = _store.GetConversations(SearchBox.Text).Select(c => new ConversationItem(c)).ToList();
+        ShowPhones();
+        var items = _store.GetConversations(SearchBox.Text, _filter).Select(c => new ConversationItem(c, PhoneLabel(c.Phone))).ToList();
         _updatingList = true;
         Merge(_conversations, items, (a, b) => a.Key == b.Key, (a, b) => a.SameAs(b));
         ConversationList.SelectedItem = _conversations.FirstOrDefault(c => c.Key == _key);
@@ -297,7 +306,7 @@ public sealed partial class MainWindow : Window
         if (_messages.Count > 0 && _messages[^1].Id != lastId && (_hits.Count == 0 || _messages[^1].Source.IsOutgoing))
             MessageList.ScrollIntoView(_messages[^1]);
         FindHits(search);
-        EmptyText.Visibility = _address is null && RecipientBox.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Visibility = _address is null && NewHeader.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Changes only what differs, so scrolling and selection stay put.</summary>
@@ -323,7 +332,39 @@ public sealed partial class MainWindow : Window
     private void ConversationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_updatingList && ConversationList.SelectedItem is ConversationItem item && item.Key != _key)
-            OpenConversation(item.Source.Address);
+            OpenConversation(item.Source);
+    }
+
+    // ---- Several phones ----
+
+    /// <summary>With a single phone there is nothing to tell apart, so it is not mentioned.</summary>
+    private Phone? PhoneLabel(int phone) => _phones.Count > 1 ? _phones.GetValueOrDefault(phone) : null;
+
+    private void ShowPhones()
+    {
+        var phones = _store.GetPhones();
+        if (!phones.SequenceEqual(_phones.Values))
+        {
+            _phones = phones.ToDictionary(p => p.Id);
+            _updatingFilter = true;
+            FilterBar.Items.Clear();
+            foreach (var (id, name) in phones.Select(p => (p.Id, p.Name)).Prepend((0, "Alle")))
+                FilterBar.Items.Add(new SelectorBarItem { Text = name, Tag = id, IsSelected = id == _filter });
+            _updatingFilter = false;
+            FilterRow.Visibility = phones.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        var label = _address is null ? null : PhoneLabel(_phone);
+        HeaderPhone.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
+        if (label is null) return;
+        HeaderPhone.Background = ConversationItem.PhoneBrushOf(label.Id);
+        HeaderPhoneName.Text = label.Name;
+    }
+
+    private void FilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_updatingFilter || sender.SelectedItem?.Tag is not int phone || phone == _filter) return;
+        _filter = phone;
+        Refresh();
     }
 
     // ---- Search hits in the conversation ----
@@ -415,13 +456,13 @@ public sealed partial class MainWindow : Window
 
     private void Pin_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: Conversation person }) TogglePin(person.Address, person.Pinned);
+        if (sender is FrameworkElement { Tag: Conversation person }) TogglePin(person.Phone, person.Address, person.Pinned);
     }
 
-    private void TogglePin(string address, bool pinned)
+    private void TogglePin(int phone, string address, bool pinned)
     {
         HidePin(); // the row is about to move away from the mouse
-        _store.SetPinned(address, !pinned);
+        _store.SetPinned(phone, address, !pinned);
         Refresh();
     }
 
@@ -433,7 +474,7 @@ public sealed partial class MainWindow : Window
         if (element is not ListViewItem row || ConversationList.ItemFromContainer(row) is not ConversationItem item) return;
         e.Handled = true;
         var entry = new MenuFlyoutItem { Text = item.PinText, Icon = new FontIcon { Glyph = item.PinGlyph } };
-        entry.Click += (_, _) => TogglePin(item.Source.Address, item.Source.Pinned);
+        entry.Click += (_, _) => TogglePin(item.Source.Phone, item.Source.Address, item.Source.Pinned);
         var menu = new MenuFlyout { Items = { entry } };
         if (e.TryGetPosition(row, out var position)) menu.ShowAt(row, position);
         else menu.ShowAt(row); // opened from the keyboard
@@ -449,7 +490,7 @@ public sealed partial class MainWindow : Window
 
     private void HeaderPin_Click(object sender, RoutedEventArgs e)
     {
-        if (_address is not null && _key is not null) TogglePin(_address, _store.IsPinned(_key));
+        if (_address is not null && _key is not null) TogglePin(_phone, _address, _store.IsPinned(_key));
     }
 
     private void CopyAddress_Click(object sender, RoutedEventArgs e)
@@ -461,19 +502,21 @@ public sealed partial class MainWindow : Window
 
     // ---- Conversation and drafts ----
 
-    private void OpenConversation(string address)
+    private void OpenConversation(Conversation conversation) => OpenConversation(conversation.Phone, conversation.Address);
+
+    private void OpenConversation(int phone, string address)
     {
         SaveDraft(); // of the conversation being left
-        _address = address;
-        _key = _store.KeyFor(address);
+        (_phone, _address) = (phone, address);
+        _key = _store.KeyFor(phone, address);
         _messages.Clear();
         (_hits, _searched) = ([], default);
         Composer.Text = _store.GetDraft(_key);
         Composer.Select(Composer.Text.Length, 0);
         HeaderAddress.Text = address;
         Header.Visibility = Visibility.Visible;
-        RecipientBox.Visibility = Visibility.Collapsed;
-        UpdateComposer();
+        NewHeader.Visibility = Visibility.Collapsed;
+        ShowState(); // about this phone
         Refresh();
         if (Composer.IsEnabled) Composer.Focus(FocusState.Programmatic);
     }
@@ -489,22 +532,24 @@ public sealed partial class MainWindow : Window
         Refresh();
     }
 
+    private bool IsConnected => _address is not null && _links.Find(_phone)?.State == LinkState.Connected;
+
     /// <summary>Without contact the text stays visible and can be copied, but not changed or sent.</summary>
     private void UpdateComposer()
     {
-        var connected = _state == LinkState.Connected;
+        var connected = _address is null || IsConnected;
         var canReply = _address is not null && PhoneAddress.CanReply(_address);
         Composer.IsEnabled = canReply;
         Composer.IsReadOnly = !connected;
         Composer.Opacity = connected ? 1 : 0.6;
         SendButton.IsEnabled = canReply && connected;
         Composer.PlaceholderText = _address is not null && !canReply ? "Denne afsender kan ikke besvares"
-            : connected ? "Skriv en besked" : "Du kan skrive, når der er kontakt til iPhonen";
+            : connected ? "Skriv en besked" : _links.Find(_phone) is { } link ? $"Du kan skrive, når der er kontakt til {link.Name}" : "Telefonen bruges ikke længere";
     }
 
     private void SaveDraft()
     {
-        if (_address is not null) _store.SaveDraft(_address, Composer.Text.Replace('\r', '\n'));
+        if (_address is not null) _store.SaveDraft(_phone, _address, Composer.Text.Replace('\r', '\n'));
     }
 
     // Saved at every keystroke, so neither a lost link nor a crash can cost the user any text.
@@ -523,14 +568,14 @@ public sealed partial class MainWindow : Window
     private void Send()
     {
         var text = Composer.Text.Replace('\r', '\n').Trim();
-        if (_state != LinkState.Connected || _address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
-        _sync.Send(_address, text); // stored before the field is cleared
+        if (!IsConnected || _address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
+        _links.Find(_phone)!.Sync.Send(_address, text); // stored before the field is cleared
         Composer.Text = "";
     }
 
     private void Retry_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: long id }) _sync.Retry(id);
+        if (sender is FrameworkElement { Tag: long id }) _links.Find(_phone)?.Sync.Retry(id);
     }
 
     // ---- New message ----
@@ -540,7 +585,12 @@ public sealed partial class MainWindow : Window
         RecipientBox.Text = "";
         RecipientBox.ItemsSource = null;
         Header.Visibility = Visibility.Collapsed;
-        RecipientBox.Visibility = Visibility.Visible;
+        NewHeader.Visibility = Visibility.Visible;
+        // Most likely the phone being looked at; otherwise one that can send right now.
+        var phones = _links.All;
+        FromBox.ItemsSource = phones;
+        FromBox.SelectedItem = _links.Find(_filter) ?? _links.Find(_phone) ?? phones.FirstOrDefault(l => l.State == LinkState.Connected) ?? phones.FirstOrDefault();
+        FromBox.Visibility = phones.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         CloseConversation();
         // The field was hidden until now and cannot take focus before it has been laid out and the click is finished.
         RecipientBox.UpdateLayout();
@@ -555,67 +605,96 @@ public sealed partial class MainWindow : Window
     private void RecipientBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var text = args.QueryText.Trim();
-        if (args.ChosenSuggestion is ContactSuggestion chosen) OpenConversation(chosen.Number);
-        else if (text.Count(char.IsAsciiDigit) >= 3 && !text.Any(char.IsLetter) || text.Contains('@')) OpenConversation(text);
+        if (FromBox.SelectedItem is not PhoneLink { Id: var phone }) { ShowSetup(); return; }
+        if (args.ChosenSuggestion is ContactSuggestion chosen) OpenConversation(phone, chosen.Number);
+        else if (text.Count(char.IsAsciiDigit) >= 3 && !text.Any(char.IsLetter) || text.Contains('@')) OpenConversation(phone, text);
         // A name is only accepted when it is unambiguous; otherwise the user picks from the list.
-        else if (Suggest(text) is { Count: 1 } only) OpenConversation(only[0].Number);
+        else if (Suggest(text) is { Count: 1 } only) OpenConversation(phone, only[0].Number);
         else sender.IsSuggestionListOpen = true;
     }
 
     private List<ContactSuggestion> Suggest(string text) =>
-        text.Trim().Length == 0 ? [] : [.. _store.FindContacts(text).Select(c => new ContactSuggestion(c.Name, c.Number))];
+        text.Trim().Length == 0 ? [] : [.. _store.FindContacts(text, (FromBox.SelectedItem as PhoneLink)?.Id ?? 0).Select(c => new ContactSuggestion(c.Name, c.Number))];
 
     // ---- Connection ----
 
-    private void ShowState(LinkState state)
+    private void ShowState()
     {
-        _state = state;
         UpdateComposer();
-        (StatusText.Text, var color) = state switch
-        {
-            LinkState.Connected => ("Forbundet til iPhone", Colors.SeaGreen),
-            LinkState.Connecting => ("Forbinder...", Colors.Orange),
-            LinkState.Busy => ("Forbindelsen er optaget", Colors.OrangeRed),
-            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", Colors.OrangeRed),
-            LinkState.BluetoothOff => ("Bluetooth er slået fra", Colors.OrangeRed),
-            LinkState.PhoneNotFound => ("Ingen iPhone parret", Colors.OrangeRed),
-            LinkState.AccessMissing => ("iPhone mangler tilladelse", Colors.OrangeRed),
-            _ => ("Ingen kontakt til iPhonen", Colors.OrangeRed)
-        };
-        StatusDot.Fill = new SolidColorBrush(color);
+        var links = _links.All;
+        var connected = links.Count(l => l.State == LinkState.Connected);
+        var problem = links.FirstOrDefault(l => l.State is not (LinkState.Connected or LinkState.Connecting)) ?? links.FirstOrDefault(l => l.State == LinkState.Connecting);
+        StatusText.Text = links.Count == 0 ? (_links.IsSearching ? "Forbinder..." : "Ingen telefon tilføjet")
+            : problem is not null ? $"{problem.Name}: {Describe(problem.State)}"
+            : links.Count == 1 ? $"Forbundet til {links[0].Name}" : $"{links.Count} telefoner forbundet";
+        ToolTipService.SetToolTip(StatusText, string.Join("\n", links.Select(l => $"{l.Name}: {Describe(l.State)}")));
+        StatusDot.Fill = new SolidColorBrush(connected > 0 && connected == links.Count ? Colors.SeaGreen
+            : connected > 0 || _links.IsSearching || links.Any(l => l.State == LinkState.Connecting) ? Colors.Orange : Colors.OrangeRed);
         ShowToolTip();
+        ShowHelp(links, connected > 0);
+        OfferSetup();
+    }
 
-        if (state == LinkState.Connecting) return; // a banner stays until the outcome is known
+    private static string Describe(LinkState state) => state switch
+    {
+        LinkState.Connected => "forbundet",
+        LinkState.Connecting => "forbinder...",
+        LinkState.Busy => "forbindelsen er optaget",
+        LinkState.BluetoothMissing => "pc'en har ikke Bluetooth",
+        LinkState.BluetoothOff => "Bluetooth er slået fra",
+        LinkState.PhoneNotFound => "ikke parret",
+        LinkState.AccessMissing => "mangler tilladelse",
+        _ => "ingen kontakt"
+    };
+
+    private void ShowHelp(IReadOnlyList<PhoneLink> links, bool anyConnected)
+    {
+        // A banner stays until the outcome is known.
+        if (_links.IsSearching || (_helpPhone is { State: LinkState.Connecting } && links.Contains(_helpPhone))) return;
+
         // Only a hint, as messages work without contacts, so it can be closed.
-        var contactsHelp = state == LinkState.Connected && _sync.Contacts == ContactsState.AccessMissing && !_contactsHelpClosed;
+        bool MissesContacts(PhoneLink l) => l.State == LinkState.Connected && l.Sync.Contacts == ContactsState.AccessMissing && !_contactsHelpClosed;
+        var open = _address is null ? null : _links.Find(_phone);
+        // One phone may well be left at home while another is in use, so that is only mentioned when it matters.
+        _helpPhone = links.OrderByDescending(l => l == open).FirstOrDefault(l => l.State switch
+        {
+            LinkState.Connecting => false,
+            LinkState.Connected => MissesContacts(l),
+            LinkState.OutOfReach or LinkState.Disconnected => l == open || !anyConnected,
+            _ => true
+        });
+        var contactsHelp = _helpPhone?.State == LinkState.Connected;
+        var (name, iPhone) = (_helpPhone?.Name, _helpPhone?.Phone.IsIPhone != false);
         HelpBar.Severity = contactsHelp ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
         HelpBar.IsClosable = contactsHelp;
-        (HelpBar.Title, HelpBar.Message, HelpButton.Content) = state switch
+        (HelpBar.Title, HelpBar.Message, HelpButton.Content) = _helpPhone?.State switch
         {
-            LinkState.Busy => ("Et andet program bruger forbindelsen", "Det er som regel Microsoft Phone Link. Luk det for at bruge iPhoneLink.", "Luk Phone Link"),
-            LinkState.PhoneNotFound => ("Par din iPhone", "Guiden viser dig trin for trin, hvordan du forbinder din iPhone.", "Åbn guiden"),
-            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", "iPhoneLink taler med iPhonen over Bluetooth. Tilslut en Bluetooth-adapter for at bruge appen.", "Prøv igen"),
-            LinkState.BluetoothOff => ("Bluetooth er slået fra på pc'en", "Slå det til for at få kontakt til iPhonen. Det, du har skrevet, er gemt.", "Slå Bluetooth til"),
-            LinkState.AccessMissing => ("Giv adgang på iPhonen", "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til.", "Åbn guiden"),
-            LinkState.OutOfReach or LinkState.Disconnected => ("Ingen kontakt til iPhonen", "Tjek, at iPhonen er i nærheden, og at Bluetooth er slået til. Appen forbinder selv igen. Det, du har skrevet, er gemt.", "Prøv igen"),
-            _ when contactsHelp => ("Appen kan ikke hente dine kontakter", "Derfor kan du se numre i stedet for navne. Guiden viser, hvordan du giver adgang på iPhonen.", "Åbn guiden"),
-            _ => ("", "", "")
+            null when links.Count == 0 => ("Tilføj din telefon", "Guiden viser dig trin for trin, hvordan du forbinder en iPhone eller Android-telefon.", "Åbn guiden"),
+            null => ("", "", ""),
+            LinkState.Busy => ("Et andet program bruger forbindelsen", $"Det er som regel Microsoft Phone Link. Luk det for at bruge {name} her.", "Luk Phone Link"),
+            LinkState.PhoneNotFound => ($"{name} er ikke parret med pc'en", "Guiden viser dig trin for trin, hvordan du forbinder telefonen igen.", "Åbn guiden"),
+            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", "iPhoneLink taler med telefonen over Bluetooth. Tilslut en Bluetooth-adapter for at bruge appen.", "Prøv igen"),
+            LinkState.BluetoothOff => ("Bluetooth er slået fra på pc'en", "Slå det til for at få kontakt til telefonen. Det, du har skrevet, er gemt.", "Slå Bluetooth til"),
+            LinkState.AccessMissing => ($"Giv adgang på {name}", iPhone
+                ? "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til."
+                : "Åbn Bluetooth på telefonen, vælg denne pc, og slå adgang til beskeder og kontakter til.", "Åbn guiden"),
+            LinkState.Connected => ($"Appen kan ikke hente kontakter fra {name}", "Derfor kan du se numre i stedet for navne. Guiden viser, hvordan du giver adgang på telefonen.", "Åbn guiden"),
+            _ => ($"Ingen kontakt til {name}", "Tjek, at telefonen er i nærheden, og at Bluetooth er slået til. Appen forbinder selv igen. Det, du har skrevet, er gemt.", "Prøv igen")
         };
         HelpBar.IsOpen = HelpBar.Title != "";
-        OfferSetup();
     }
 
     private void HelpBar_CloseButtonClick(InfoBar sender, object args) => _contactsHelpClosed = true;
 
     private async void HelpButton_Click(object sender, RoutedEventArgs e)
     {
-        switch (_sync.State)
+        switch (_helpPhone?.State)
         {
-            case LinkState.PhoneNotFound or LinkState.AccessMissing or LinkState.Connected: ShowSetup(); break;
+            case null or LinkState.PhoneNotFound or LinkState.AccessMissing or LinkState.Connected: ShowSetup(); break;
             case LinkState.BluetoothOff: await TurnOnBluetoothAsync(); break;
             case LinkState.Busy: ClosePhoneLink(); break;
         }
-        _sync.Wake();
+        foreach (var link in _links.All) link.Sync.Wake();
     }
 
     internal static void ClosePhoneLink()
@@ -637,14 +716,15 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens the guide by itself once per start, until the app has been connected to a phone.</summary>
     private void OfferSetup()
     {
-        if (_setupOffered || _dialogOpen || Root.XamlRoot is null || !AppWindow.IsVisible || _state is LinkState.Connecting or LinkState.Connected || _store.GetMeta("imported") is not null) return;
+        if (_setupOffered || _dialogOpen || Root.XamlRoot is null || !AppWindow.IsVisible || _links.IsSearching
+            || _links.All.Any(l => l.State is LinkState.Connecting or LinkState.Connected) || _phones.Keys.Any(p => _store.GetMeta($"imported:{p}") is not null)) return;
         _setupOffered = true;
         ShowSetup();
     }
 
     private void Setup_Click(object sender, RoutedEventArgs e) => ShowSetup();
 
-    private void ShowSetup() => ShowDialog(new SetupGuide(_sync, _gateway));
+    private void ShowSetup() => ShowDialog(new SetupGuide(_store, _links));
 
     private async void ShowDialog(ContentDialog dialog)
     {
@@ -674,7 +754,7 @@ public sealed partial class MainWindow : Window
         Title = "iPhoneLink",
         Content = new TextBlock
         {
-            Text = $"Version {AppInfo.Version}\n\niPhone-beskeder på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
+            Text = $"Version {AppInfo.Version}\n\nBeskeder fra dine telefoner på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true
         },
@@ -709,7 +789,9 @@ public sealed partial class MainWindow : Window
     private void ShowToolTip()
     {
         if (StatusText.Text == "") return; // Windows' settings keep the first text as the app's name, so that stays "iPhoneLink"
-        try { _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}{(_unread == 0 ? "" : $"\n{UnreadText()}")}"; }
+        const int limit = 127; // set by Windows
+        var text = $"iPhoneLink: {StatusText.Text}{(_unread == 0 ? "" : $"\n{UnreadText()}")}";
+        try { _tray.ToolTipText = text.Length > limit ? text[..limit] : text; }
         catch (InvalidOperationException) { } // the taskbar is restarting
     }
 
@@ -717,16 +799,19 @@ public sealed partial class MainWindow : Window
 
     // ---- Windows notifications ----
 
-    private void Notify(StoredMessage message)
+    private void Notify(PhoneLink link, StoredMessage message)
     {
         if (_active && message.Conversation == _key) return; // already on screen
         var builder = new AppNotificationBuilder()
             .AddArgument("address", message.Address)
-            .AddText(_store.GetTitle(message.Address))
+            .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture))
+            .AddText(_store.GetTitle(link.Id, message.Address))
             .AddText(Display.Text(message.Text));
+        if (PhoneLabel(link.Id) is { } label) builder.SetAttributionText(label.Name);
         if (PhoneAddress.CanReply(message.Address))
             builder.AddTextBox("reply", "Skriv et svar", "")
-                .AddButton(new AppNotificationButton("Send").AddArgument("address", message.Address).AddArgument("action", "reply").SetInputId("reply"));
+                .AddButton(new AppNotificationButton("Send").AddArgument("address", message.Address)
+                    .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture)).AddArgument("action", "reply").SetInputId("reply"));
         try { AppNotificationManager.Default.Show(builder.BuildNotification()); }
         catch (Exception) { } // notifications may be switched off; the message is still in the list
     }
@@ -734,23 +819,25 @@ public sealed partial class MainWindow : Window
     private void OnNotification(AppNotificationActivatedEventArgs e)
     {
         if (!e.Arguments.TryGetValue("address", out var address)) return;
+        // Notifications from before the app could use several phones do not name one; they came from the first.
+        var phone = e.Arguments.TryGetValue("phone", out var id) && int.TryParse(id, CultureInfo.InvariantCulture, out var number) ? number : 1;
         if (e.Arguments.TryGetValue("action", out var action) && action == "reply")
         {
-            if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply))
+            if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply) && _links.Find(phone) is { } link)
             {
                 // Sending removes the stored draft, but text in progress must be kept.
-                var key = _store.KeyFor(address);
+                var key = _store.KeyFor(phone, address);
                 SaveDraft();
                 var draft = _store.GetDraft(key);
-                _sync.Send(address, reply.Trim());
-                _store.SaveDraft(address, draft);
-                if (_store.MarkRead(key)) _sync.Wake();
+                link.Sync.Send(address, reply.Trim());
+                _store.SaveDraft(phone, address, draft);
+                if (_store.MarkRead(key)) link.Sync.Wake();
                 Refresh();
             }
             return;
         }
         ShowWindow();
-        OpenConversation(address);
+        OpenConversation(phone, address);
     }
 
     private double GetScale() => GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;

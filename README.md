@@ -1,16 +1,17 @@
 # iPhoneLink
 
-Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no cloud service and no app on the phone.
+Read and send your phone's messages from a Windows PC over Bluetooth. Works with iPhone and Android, also several phones at the same time. No Mac, no cloud service and no app on the phone.
 
 ![The iPhoneLink window with a list of conversations on the left and an open conversation on the right](docs/images/conversation.png)
 
 *Demo mode with invented data. The app's interface is in Danish.*
 
-> **Status:** in development. Messages can be sent and received with a real iPhone, but there is no public download yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
+> **Status:** in development. Messages can be sent and received with a real iPhone and a real Android phone, but there is no public download yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
 
 ## Features
 
 - **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
+- **Several phones at the same time.** Each conversation shows which phone it belongs to, and you can show one phone at a time. Replies always go out from the phone the conversation belongs to, and one phone can be out of range without affecting the others.
 - **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
 - **Reconnects by itself** when the phone is back in range.
@@ -21,20 +22,24 @@ Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no 
 
 ## Limitations
 
-These come from what the iPhone offers over Bluetooth:
+These come from what the phones offer over Bluetooth:
 
-- Only the 10 most recent incoming messages can be fetched. Older history and messages sent from the phone are not available. The app keeps its own history from the first time it connects.
-- Pictures and files cannot be received. The app shows that one arrived, and you open it on the iPhone.
-- iMessage and SMS cannot be told apart, so there are no blue and green bubbles.
+| | iPhone | Android |
+|---|---|---|
+| History | Only the 10 most recent incoming messages. The app keeps its own history from the first time it connects. | Up to 1000 received and 1000 sent messages the first time |
+| Messages written on the phone | Not available | Shown in the conversation |
+| Messages sent from the PC | The phone chooses the type | Sent as SMS, also in RCS chats |
 
-SMS, RCS and group messages have not been tested yet.
+Pictures and files cannot be received. The app shows that one arrived, and you open it on the phone. The app does not show whether a message is iMessage, RCS or SMS.
+
+Group messages and pictures from Android have not been tested yet. Android has only been tested with one Xiaomi phone, and other models may behave differently.
 
 ## Getting started
 
 You need:
 
 - A PC with Bluetooth. The app is tested on Windows 11.
-- An iPhone
+- An iPhone or an Android phone
 - To build the app: the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.400 or a later 10.0 release
 
 ### 1. Install or run the app
@@ -61,15 +66,19 @@ To look around without a phone, start it in demo mode:
 dotnet run --project src/iPhoneLink.App -- --demo
 ```
 
-### 2. Connect the iPhone
+### 2. Connect your phones
 
-A setup guide opens the first time. It checks each step and shows when the phone is connected. To open it again, for example to switch phones, click the phone button at the bottom left.
+A setup guide opens the first time. It checks each step and shows when the phone is connected. To open it again, for example to add, rename or stop using a phone, click the phone button at the bottom left.
 
-1. On the iPhone, open **Settings > Bluetooth** and keep that page open.
-2. Select the iPhone in the guide, and confirm the code on both devices.
-3. On the iPhone, tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
+1. On the phone, open the Bluetooth settings and keep that page open.
+2. Select the phone in the guide, and confirm the code on both devices.
+3. Give the PC access to messages and contacts:
+   - **iPhone:** tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
+   - **Android:** allow messages and contacts when the phone asks, or in the settings for the PC on the phone's Bluetooth page.
 
-If the iPhone does not appear in the guide, pair it in Windows under **Settings > Bluetooth & devices > Add device**. The guide notices and continues.
+When you stop using a phone, its messages stay on the PC.
+
+If the phone does not appear in the guide, pair it in Windows under **Settings > Bluetooth & devices > Add device**. The guide notices and continues.
 
 ### If Microsoft Phone Link is in the way
 
@@ -87,7 +96,7 @@ Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it run
 
 ## Privacy
 
-Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The app talks to the phone directly over Bluetooth and sends nothing to a server.
+Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key. The app talks to the phone directly over Bluetooth and sends nothing to a server.
 
 ## Authors
 
