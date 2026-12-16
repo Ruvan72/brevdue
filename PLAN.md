@@ -65,6 +65,7 @@
 **Windows**
 - [x] Notifikation med svarfelt
 - [x] Bakkeikon, så appen kører videre, når vinduet lukkes
+- [x] Antal ulæste i en rød boble på bakkeikonet og på proceslinjen
 - [x] Guide til opsætning, kan åbnes igen nederst til venstre
 - [x] Guiden åbner selv, første gang appen bruges
 - [x] Parring direkte fra appen, med Windows' indstillinger som reserve

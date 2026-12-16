@@ -28,12 +28,15 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<ConversationItem> _conversations = [];
     private readonly ObservableCollection<MessageItem> _messages = [];
     private readonly TaskbarIcon _tray;
+    private readonly TaskbarButton _taskbarButton;
+    private readonly string _iconFile = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+    private System.Drawing.Icon? _trayIcon;
     private string? _address; // recipient of the open conversation
     private string? _key;
     private bool _updatingList, _active, _quitting, _dragging, _dialogOpen, _setupOffered, _contactsHelpClosed, _maximizeWhenShown;
     private double _widthBeforeDrag;
     private Border? _visiblePin;
-    private int _refreshPending;
+    private int _refreshPending, _unread;
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
@@ -48,8 +51,7 @@ public sealed partial class MainWindow : Window
         ConversationList.ItemsSource = _conversations;
         MessageList.ItemsSource = _messages;
 
-        var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
-        AppWindow.SetIcon(icon);
+        AppWindow.SetIcon(_iconFile);
         _placement = WindowPlacement.Parse(_store.GetMeta("window"));
         if (_placement?.Apply(AppWindow) == true) _maximizeWhenShown = _placement.Maximized;
         else
@@ -91,7 +93,6 @@ public sealed partial class MainWindow : Window
         _tray = new TaskbarIcon
         {
             ToolTipText = "iPhoneLink",
-            Icon = new System.Drawing.Icon(icon),
             LeftClickCommand = new Command(ShowWindow),
             RightClickCommand = new Command(ShowAutostart), // runs just before the menu opens
             NoLeftClickDelay = true,
@@ -107,6 +108,10 @@ public sealed partial class MainWindow : Window
                 }
             }
         };
+        _taskbarButton = new(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        // Wait until the tray icon has also reacted to a new taskbar.
+        _taskbarButton.Created += () => DispatcherQueue.TryEnqueue(ShowUnread);
+        ShowUnread();
         CreateTrayIcon();
 
         // Sync events arrive on background threads. None of them change the text in the composer.
@@ -270,6 +275,7 @@ public sealed partial class MainWindow : Window
         Merge(_conversations, items, (a, b) => a.Key == b.Key, (a, b) => a.SameAs(b));
         ConversationList.SelectedItem = _conversations.FirstOrDefault(c => c.Key == _key);
         _updatingList = false;
+        if (_store.CountUnread() != _unread) ShowUnread();
 
         var messages = _key is null ? [] : _store.GetMessages(_key).Select(m => new MessageItem(m)).ToList();
         var lastId = _messages.LastOrDefault()?.Id;
@@ -470,8 +476,7 @@ public sealed partial class MainWindow : Window
             _ => ("Ingen kontakt til iPhonen", Colors.OrangeRed)
         };
         StatusDot.Fill = new SolidColorBrush(color);
-        try { _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}"; }
-        catch (InvalidOperationException) { } // the taskbar is restarting
+        ShowToolTip();
 
         if (state == LinkState.Connecting) return; // a banner stays until the outcome is known
         // Only a hint, as messages work without contacts, so it can be closed.
@@ -569,6 +574,39 @@ public sealed partial class MainWindow : Window
         DefaultButton = ContentDialogButton.Close
     });
 
+    // ---- Unread count in the tray and on the taskbar ----
+
+    private void ShowUnread()
+    {
+        if (_quitting) return;
+        _unread = _store.CountUnread();
+
+        const int smallIconWidth = 49;
+        var icon = UnreadBadge.DrawOnIcon(_iconFile, _unread, GetSystemMetricsForDpi(smallIconWidth, GetDpiForSystem()));
+        // If the taskbar is restarting it still holds the previous icon, and this runs again when it is ready.
+        if (_tray.UpdateIcon(icon))
+        {
+            _trayIcon?.Dispose();
+            _trayIcon = icon;
+        }
+        else icon.Dispose();
+        ShowToolTip();
+
+        // Windows makes its own copy of the picture.
+        using var bubble = _unread == 0 ? null
+            : UnreadBadge.DrawAlone(_unread, GetSystemMetricsForDpi(smallIconWidth, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this))));
+        _taskbarButton.SetOverlay(bubble?.Handle ?? 0, UnreadText());
+    }
+
+    private void ShowToolTip()
+    {
+        if (StatusText.Text == "") return; // Windows' settings keep the first text as the app's name, so that stays "iPhoneLink"
+        try { _tray.ToolTipText = $"iPhoneLink: {StatusText.Text}{(_unread == 0 ? "" : $"\n{UnreadText()}")}"; }
+        catch (InvalidOperationException) { } // the taskbar is restarting
+    }
+
+    private string UnreadText() => _unread switch { 0 => "", 1 => "1 ulæst besked", _ => $"{_unread} ulæste beskeder" };
+
     // ---- Windows notifications ----
 
     private void Notify(StoredMessage message)
@@ -611,6 +649,12 @@ public sealed partial class MainWindow : Window
 
     [System.Runtime.InteropServices.LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial uint GetDpiForSystem();
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial int GetSystemMetricsForDpi(int index, uint dpi);
 
     [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "SetForegroundWindow")]
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]

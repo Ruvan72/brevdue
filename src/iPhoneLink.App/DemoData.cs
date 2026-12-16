@@ -17,7 +17,7 @@ internal static class DemoData
             store.AddIncoming(from, null, text, now.AddMinutes(-minutesAgo), read, Guid.NewGuid().ToString());
 
         In("+4544444444", "Husk din tid i morgen kl. 10.15.", 3000);
-        In("PostNord", "Din pakke er klar til afhentning.", 1500);
+        In("PostNord", "Din pakke er klar til afhentning.", 1500, read: false);
         In("+4533333333", "Skal vi tage den på torsdag?", 300);
         In("+4522222222", "Hej! Er du på vej?", 30);
         store.SetStatus(store.Queue("+4522222222", "Ja, jeg er der om 10 minutter 👍").Id, MessageStatus.Sent);

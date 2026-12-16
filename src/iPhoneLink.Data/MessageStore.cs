@@ -140,7 +140,7 @@ public sealed class MessageStore : IDisposable
     public bool MarkReadOnPhone(string dedupe) =>
         Scalar("UPDATE messages SET unread = 0 WHERE dedupe = $d AND unread = 1 RETURNING id", ("$d", dedupe)) is not null;
 
-    public bool HasUnread() => Scalar("SELECT 1 FROM messages WHERE unread = 1 LIMIT 1") is not null;
+    public int CountUnread() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM messages WHERE unread = 1"));
 
     public void SaveDraft(string address, string text)
     {

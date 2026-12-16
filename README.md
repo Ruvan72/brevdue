@@ -16,7 +16,7 @@ Read and send your iPhone messages from a Windows PC over Bluetooth. No Mac, no 
 - **Reconnects by itself** when the phone is back in range.
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
 - **Read status both ways.** Reading a message on one device marks it as read on the other.
-- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed.
+- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages.
 - **Search** in conversations and messages.
 
 ## Limitations

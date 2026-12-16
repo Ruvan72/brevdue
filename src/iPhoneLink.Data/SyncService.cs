@@ -129,7 +129,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store)
                 await SyncInboxAsync(map, ct);
                 await SendQueueAsync(map, ct);
                 if (_contacts.IsCompleted && ContactsAreOld()) _contacts = SyncContactsAsync(ct);
-                await WaitAsync(store.HasUnread() ? UnreadPollInterval : PollInterval, ct);
+                await WaitAsync(store.CountUnread() > 0 ? UnreadPollInterval : PollInterval, ct);
                 if (!_phoneChanged) continue;
                 SetState(LinkState.Connecting);
                 return;
