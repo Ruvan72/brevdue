@@ -33,6 +33,20 @@ internal static class DemoData
         In(work, "+4566666666", "Varerne er kommet.", 95);
         store.AddSent(work, "+4566666666", null, "Tak, jeg henter dem efter frokost", now.AddMinutes(-90), Guid.NewGuid().ToString());
         In(work, "+4522222222", "Kan du ringe, når du er på kontoret?", 200);
+
+        // A group on each kind of phone, and one where an iPhone does not tell who the members are.
+        void InGroup(int phone, string group, string from, string text, int minutesAgo, bool read = true) =>
+            store.AddIncoming(phone, group, null, text, now.AddMinutes(-minutesAgo), read, Guid.NewGuid().ToString(), from);
+        var colleagues = GroupAddress.Of(["+4566666666", "+4522222222"]);
+        InGroup(work, colleagues, "+4566666666", "Hvem tager telefonen på fredag?", 130);
+        InGroup(work, colleagues, "+4522222222", "Det gør jeg.", 125);
+        store.AddSent(work, colleagues, null, "Perfekt, tak!", now.AddMinutes(-120), Guid.NewGuid().ToString());
+        var friends = store.FindGroup(home, "+4522222222", "Anna Jensen", "Til dig, Peter Holm og Mette Krogh");
+        InGroup(home, friends, "+4522222222", "Skal vi spise sammen på lørdag?", 60);
+        InGroup(home, friends, "+4533333333", "Ja! Jeg tager dessert med.", 55);
+        InGroup(home, friends, "+4533333333", "Er det hos dig, Mette?", 54);
+        InGroup(home, friends, "+4555555555", "Ja, kom kl. 18.", 50, read: false);
+        InGroup(home, store.FindGroup(home, "+4544444499", "Træner", "Til dig og 3 andre"), "+4544444499", "Træningen er flyttet til kl. 19.", 400);
         return store;
     }
 }

@@ -12,6 +12,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 
 - **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
 - **Several phones at the same time.** Each conversation shows which phone it belongs to, and you can show one phone at a time. A number on each phone's name shows its unread messages. Replies always go out from the phone the conversation belongs to, and one phone can be out of range without affecting the others.
+- **Group messages.** A group is a conversation of its own, with the sender's name above each message, and you can write to the whole group. If an iPhone does not tell exactly who is in a group, you choose the members once before the app sends anything.
 - **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
 - **Reconnects by itself** when the phone is back in range.
@@ -29,10 +30,14 @@ These come from what the phones offer over Bluetooth:
 | History | Only the 10 most recent incoming messages. The app keeps its own history from the first time it connects. | Up to 1000 received and 1000 sent messages the first time |
 | Messages written on the phone | Not available | Shown in the conversation |
 | Messages sent from the PC | The phone chooses the type | Sent as SMS, also in RCS chats |
+| Messages sent from the PC to a group | The phone chooses the type | Sent as MMS, also in RCS groups, where receivers see it outside the group. The app says so above the text field |
+| Recognising group messages | Only from the notification for the message. Without one, for example if the conversation is muted or open on the phone, the message is shown as a private one | Always |
 
 Pictures and files cannot be received. The app shows that one arrived, and you open it on the phone. The app does not show whether a message is iMessage, RCS or SMS.
 
-Group messages and pictures from Android have not been tested yet. Android has only been tested with one Xiaomi phone, and other models may behave differently.
+On an iPhone, two groups with the same number of people can look alike when the notification only says "and 3 others". Check the names at the top of the conversation before you write.
+
+Pictures from Android have not been tested yet. Android has only been tested with one Xiaomi phone, and other models may behave differently.
 
 ## Getting started
 
@@ -125,7 +130,7 @@ The app uses these Bluetooth protocols:
 
 - **MAP** to read and send messages, and to be told about new ones
 - **PBAP** to fetch contacts
-- **ANCS** to receive notifications from all apps (so far only in BluetoothProbe)
+- **ANCS** to see which group a message from an iPhone belongs to. It sends the notifications from all apps, but the app only keeps those from Messages, and only in memory while it runs
 
 MAP and PBAP run on top of **OBEX**.
 

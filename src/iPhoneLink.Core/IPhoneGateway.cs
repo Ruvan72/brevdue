@@ -1,3 +1,5 @@
+using iPhoneLink.Core.Ancs;
+
 namespace iPhoneLink.Core;
 
 /// <summary>The phone is no longer paired with the PC.</summary>
@@ -27,4 +29,7 @@ public interface IPhoneGateway
     Task<Stream> OpenMessagesAsync(CancellationToken ct);
     Task<Stream> OpenContactsAsync(CancellationToken ct);
     Task StartNotificationServerAsync();
+
+    /// <summary>Reports what an iPhone shows as notifications, starting with those it shows already. Runs until the connection is lost.</summary>
+    Task WatchNotificationsAsync(Action listening, Action<PhoneNotification> onNotification, CancellationToken ct);
 }

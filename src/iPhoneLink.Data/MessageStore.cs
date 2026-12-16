@@ -23,18 +23,20 @@ public enum MessageStatus
 /// <summary>A phone the app uses or has used. Device is the Bluetooth id, or empty until it is known which phone older messages came from.</summary>
 public sealed record Phone(int Id, string Device, string Name, bool IsIPhone, bool InUse);
 
-public sealed record StoredMessage(long Id, string Conversation, string Address, string? Name, string Text, DateTimeOffset Time, MessageStatus Status)
+/// <param name="Sender">Who wrote it in a group; otherwise null, as it is the address.</param>
+public sealed record StoredMessage(long Id, string Conversation, string Address, string? Name, string Text, DateTimeOffset Time, MessageStatus Status, string? Sender = null)
 {
     public bool IsOutgoing => Status != MessageStatus.Received;
 }
 
-public sealed record Conversation(string Key, int Phone, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo, bool Pinned);
+/// <param name="LastSender">The name of the person who wrote last in a group; otherwise empty.</param>
+public sealed record Conversation(string Key, int Phone, string Address, string Title, string LastText, DateTimeOffset? Time, int Unread, string Draft, byte[]? Photo, bool Pinned, string LastSender);
 
 public sealed record ContactEntry(string Key, string Number, string Name);
 
 /// <summary>
 /// Encrypted local storage. Safe to use from several threads.
-/// A conversation belongs to one person on one phone; its key is "phone:person", such as "1:+4512345678".
+/// A conversation belongs to one person or group on one phone; its key is "phone:person", such as "1:+4512345678".
 /// </summary>
 public sealed class MessageStore : IDisposable
 {
@@ -55,6 +57,8 @@ public sealed class MessageStore : IDisposable
             text is not null && part is not null && text.Contains(part, StringComparison.CurrentCultureIgnoreCase));
         _db.CreateFunction("person", (string? conversation) => conversation?[(conversation.IndexOf(':') + 1)..], isDeterministic: true);
         _db.CreateFunction("phone_of", (string? conversation) => conversation is null ? 0 : PhoneOf(conversation), isDeterministic: true);
+        _db.CreateFunction("group_title", (string? conversation, string? address) =>
+            conversation is null || address is null ? null : GetGroupTitle(PhoneOf(conversation), address));
         Execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         var existed = Scalar("SELECT 1 FROM sqlite_master WHERE name = 'messages'") is not null;
         Execute("""
@@ -68,10 +72,13 @@ public sealed class MessageStore : IDisposable
             CREATE TABLE IF NOT EXISTS pins(conversation TEXT PRIMARY KEY, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS phones(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, iphone INTEGER NOT NULL, in_use INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS groups(phone INTEGER NOT NULL, label TEXT NOT NULL, address TEXT NOT NULL);
             """);
         // Added after the first version: 1 = read here, but the phone has not been told yet.
         if (Scalar("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'tell_phone'") is null)
             Execute("ALTER TABLE messages ADD COLUMN tell_phone INTEGER NOT NULL DEFAULT 0");
+        if (Scalar("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'sender'") is null)
+            Execute("ALTER TABLE messages ADD COLUMN sender TEXT");
         const int currentVersion = 1;
         if (Convert.ToInt32(Scalar("PRAGMA user_version")) < currentVersion) AddPhones(existed ? path : null);
         // A message that was being sent when the app died may have gone out, so it is never resent automatically.
@@ -166,6 +173,7 @@ public sealed class MessageStore : IDisposable
                 DELETE FROM pins WHERE phone_of(conversation) = 1;
                 UPDATE contacts SET phone = $id WHERE phone = 1 AND NOT EXISTS (SELECT 1 FROM contacts WHERE phone = $id);
                 DELETE FROM contacts WHERE phone = 1;
+                UPDATE groups SET phone = $id WHERE phone = 1;
                 DELETE FROM meta WHERE key IN ('imported:1', 'contacts:1', 'region:1');
                 DELETE FROM phones WHERE id = 1;
                 """, ("$id", phone));
@@ -195,7 +203,7 @@ public sealed class MessageStore : IDisposable
 
     public static int PhoneOf(string conversation) => int.TryParse(conversation.AsSpan(0, Math.Max(0, conversation.IndexOf(':'))), out var id) ? id : 0;
 
-    /// <summary>The person, spelled the same way no matter how the address was written.</summary>
+    /// <summary>The person or group, spelled the same way no matter how the address was written.</summary>
     private string PersonFor(int phone, string address) => PhoneAddress.Normalize(address, _regions.GetValueOrDefault(phone));
 
     /// <summary>The conversation with an address on a phone.</summary>
@@ -208,17 +216,17 @@ public sealed class MessageStore : IDisposable
     // ---- Messages ----
 
     /// <summary>Returns the stored message, or null if it is already known.</summary>
-    public StoredMessage? AddIncoming(int phone, string address, string? name, string text, DateTimeOffset time, bool isRead, string dedupe)
+    public StoredMessage? AddIncoming(int phone, string address, string? name, string text, DateTimeOffset time, bool isRead, string dedupe, string? sender = null)
     {
         lock (_lock)
         {
             var key = KeyFor(phone, address);
             using var c = Command("""
-                INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe)
-                VALUES($key, $address, $name, $text, $time, 0, $unread, $dedupe) ON CONFLICT(dedupe) DO NOTHING RETURNING id
+                INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe, sender)
+                VALUES($key, $address, $name, $text, $time, 0, $unread, $dedupe, $sender) ON CONFLICT(dedupe) DO NOTHING RETURNING id
                 """, ("$key", key), ("$address", address), ("$name", name), ("$text", text),
-                ("$time", time.ToUnixTimeMilliseconds()), ("$unread", isRead ? 0 : 1), ("$dedupe", dedupe));
-            return c.ExecuteScalar() is long id ? new(id, key, address, name, text, time, MessageStatus.Received) : null;
+                ("$time", time.ToUnixTimeMilliseconds()), ("$unread", isRead ? 0 : 1), ("$dedupe", dedupe), ("$sender", sender));
+            return c.ExecuteScalar() is long id ? new(id, key, address, name, text, time, MessageStatus.Received, sender) : null;
         }
     }
 
@@ -242,6 +250,11 @@ public sealed class MessageStore : IDisposable
                 VALUES($key, $address, $name, $text, $time, 6, 0, $dedupe) ON CONFLICT(dedupe) DO NOTHING
                 """, ("$key", key), ("$address", address), ("$name", name), ("$text", text), ("$time", time.ToUnixTimeMilliseconds()), ("$dedupe", dedupe));
         }
+    }
+
+    public StoredMessage? Find(string dedupe)
+    {
+        lock (_lock) return ReadMessages("WHERE dedupe = $d", ("$d", dedupe)).FirstOrDefault();
     }
 
     public bool IsKnown(string dedupe) => Scalar("SELECT 1 FROM messages WHERE dedupe = $d", ("$d", dedupe)) is not null;
@@ -290,6 +303,13 @@ public sealed class MessageStore : IDisposable
             var list = ReadMessages("WHERE conversation = $key ORDER BY time DESC, id DESC LIMIT $max",
                 ("$key", conversation), ("$max", Math.Max(count + 20, 1000))); // with a little of what came before the oldest hit
             list.Reverse();
+            var names = new Dictionary<string, string>();
+            for (var i = 0; i < list.Count; i++)
+                if (list[i].Sender is { } sender)
+                {
+                    if (!names.TryGetValue(sender, out var name)) names[sender] = name = GetSenderName(list[i]);
+                    list[i] = list[i] with { Name = name };
+                }
             return list;
         }
     }
@@ -370,21 +390,21 @@ public sealed class MessageStore : IDisposable
                            MAX(name) OVER (PARTITION BY conversation) AS any_name
                     FROM messages),
                 rows AS (
-                    SELECT conversation AS key, address, any_name, text, time, unread_count FROM latest WHERE n = 1
+                    SELECT conversation AS key, address, any_name, text, time, unread_count, sender, name FROM latest WHERE n = 1
                     UNION ALL
-                    SELECT conversation, address, NULL, '', NULL, 0 FROM drafts
+                    SELECT conversation, address, NULL, '', NULL, 0, NULL, NULL FROM drafts
                     WHERE conversation NOT IN (SELECT conversation FROM messages)
                     UNION ALL
-                    SELECT conversation, address, NULL, '', NULL, 0 FROM pins
+                    SELECT conversation, address, NULL, '', NULL, 0, NULL, NULL FROM pins
                     WHERE conversation NOT IN (SELECT conversation FROM messages UNION SELECT conversation FROM drafts)),
                 titled AS (
-                    SELECT r.*, COALESCE((SELECT name FROM contacts WHERE key = person(r.key) AND name <> '' ORDER BY phone = phone_of(r.key) DESC LIMIT 1),
+                    SELECT r.*, COALESCE(group_title(r.key, r.address), (SELECT name FROM contacts WHERE key = person(r.key) AND name <> '' ORDER BY phone = phone_of(r.key) DESC LIMIT 1),
                                          NULLIF(r.any_name, ''), r.address) AS title,
                            COALESCE((SELECT text FROM drafts WHERE conversation = r.key), '') AS draft,
                            (SELECT photo FROM contacts WHERE key = person(r.key) AND photo IS NOT NULL ORDER BY phone = phone_of(r.key) DESC LIMIT 1) AS photo,
                            EXISTS (SELECT 1 FROM pins WHERE conversation = r.key) AS pinned
                     FROM rows r)
-                SELECT key, address, title, text, time, unread_count, draft, photo, pinned FROM titled
+                SELECT key, address, title, text, time, unread_count, draft, photo, pinned, sender, name FROM titled
                 WHERE ($phone = 0 OR phone_of(key) = $phone)
                   AND ($search = '' OR contains_ci(title, $search) OR contains_ci(address, $search)
                        OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = titled.key AND contains_ci(m.text, $search)))
@@ -395,10 +415,186 @@ public sealed class MessageStore : IDisposable
             while (r.Read())
                 list.Add(new(r.GetString(0), PhoneOf(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3),
                     r.IsDBNull(4) ? null : ToTime(r.GetInt64(4)), r.GetInt32(5), r.GetString(6),
-                    r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7), r.GetBoolean(8)));
+                    r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7), r.GetBoolean(8),
+                    r.IsDBNull(9) ? "" : GetSenderName(PhoneOf(r.GetString(0)), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10))));
             // Sorted here because SQLite does not know the order of Danish letters.
             return [.. list.Where(x => x.Pinned).OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase), .. list.Where(x => !x.Pinned)];
         }
+    }
+
+    // ---- Groups ----
+
+    private string? GetGroupTitle(int phone, string address)
+    {
+        if (!GroupAddress.IsGroup(address)) return null;
+        if (GroupAddress.IsUnknown(address)) return GroupAddress.TitleOf(address);
+        lock (_lock)
+            return GetGroups(phone, address).Select(g => GroupAddress.NameOf(g.Label)).FirstOrDefault(n => n is not null)
+                ?? string.Join(", ", GroupAddress.MembersOf(address).DistinctBy(m => KeyFor(phone, m)).Select(m => GetTitle(phone, m)).Order(StringComparer.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>The name of the person who wrote a message in a group.</summary>
+    public string GetSenderName(StoredMessage message) => GetSenderName(PhoneOf(message.Conversation), message.Sender ?? message.Address, message.Name);
+
+    private string GetSenderName(int phone, string sender, string? given) =>
+        GetTitle(phone, sender) is var title && title != sender ? title : given is { Length: > 0 } ? given : sender;
+
+    /// <summary>What the phone has written about a group, and the members it turned out to have.</summary>
+    private List<(string Label, string Address)> GetGroups(int phone, string? address = null, string? label = null)
+    {
+        using var c = Command("SELECT label, address FROM groups WHERE phone = $phone AND ($label IS NULL OR label = $label)", ("$phone", phone), ("$label", label));
+        using var r = c.ExecuteReader();
+        var list = new List<(string, string)>();
+        while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
+        return address is null ? list : [.. list.Where(g => KeyFor(phone, g.Item2) == KeyFor(phone, address))];
+    }
+
+    /// <summary>
+    /// The group an iPhone means. Its notifications give names instead of numbers, so the group gets an address without members
+    /// unless each name has exactly one number, or the user has chosen the members before.
+    /// </summary>
+    public string FindGroup(int phone, string sender, string senderName, string hintText)
+    {
+        lock (_lock)
+        {
+            var hint = GroupHint.Parse(hintText, name => GetNumbers(phone, name).Count > 0);
+            var label = GroupAddress.UnknownOf(hint, GroupHint.Clean(senderName));
+            if (sender.Contains('@') && GetTitle(phone, sender) is var name && GetNumbers(phone, name) is [var number]) sender = number; // the others are found by number
+            var people = hint.People.Select(p => PhoneAddress.CanReply(p) ? p : GetNumbers(phone, p) is [var only] ? only : null).ToList();
+
+            var certain = people.OfType<string>().Append(sender).Select(p => KeyFor(phone, p)).ToHashSet();
+            var chosen = GetGroups(phone, label: label).Select(g => g.Address)
+                .Where(a => certain.IsSubsetOf(GroupAddress.MembersOf(a).Select(m => KeyFor(phone, m)))).DistinctBy(a => KeyFor(phone, a)).ToList();
+            if (chosen.Count == 1) return chosen[0];
+            if (hint.Name is not null || hint.Others > 0 || people.Contains(null) || certain.Count != people.Count + 1 || people.Count == 0) return label;
+            var address = GroupAddress.Of(people.OfType<string>().Append(sender));
+            using var transaction = _db.BeginTransaction();
+            RememberGroup(phone, label, address);
+            transaction.Commit();
+            return address;
+        }
+    }
+
+    /// <summary>The numbers of a contact, or the mail addresses if there are none.</summary>
+    private List<string> GetNumbers(int phone, string name)
+    {
+        using var c = Command("SELECT DISTINCT key, number, name FROM contacts WHERE phone = $phone AND name <> ''", ("$phone", phone));
+        using var r = c.ExecuteReader();
+        var (wanted, found) = (Words(name), new Dictionary<string, string>());
+        while (r.Read())
+            if (Words(r.GetString(2)) == wanted) found.TryAdd(r.GetString(0), r.GetString(0).StartsWith('+') ? r.GetString(0) : r.GetString(1));
+        var numbers = found.Values.Where(n => !n.Contains('@')).ToList();
+        return numbers.Count > 0 ? numbers : [.. found.Values];
+    }
+
+    /// <summary>First and last name can come in either order.</summary>
+    private static string Words(string name) => string.Join(' ', name.ToLowerInvariant().Split([' ', ',', ';', '\u00A0'], StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal));
+
+    /// <summary>The contacts can arrive later than the messages, or be corrected on the phone.</summary>
+    private void ResolveGroups(int phone)
+    {
+        lock (_lock)
+        {
+            var labels = ReadMessages("WHERE address LIKE '?%' AND phone_of(conversation) = $phone", ("$phone", phone)).Select(m => m.Address).Distinct();
+            foreach (var label in labels.Where(l => GroupAddress.NamesOf(l).Count > 0).ToList())
+            {
+                var senders = GetSenders(KeyFor(phone, label));
+                // Someone with several numbers is known by the one used for writing in the group.
+                var members = GroupAddress.NamesOf(label).Select(n => FindNumber(phone, n) ?? senders.FirstOrDefault(s => Words(GetTitle(phone, s)) == Words(n)))
+                    .OfType<string>().DistinctBy(m => KeyFor(phone, m)).ToList();
+                if (members.Count != GroupAddress.SizeOf(label) || members.Count < 2) continue;
+                using var transaction = _db.BeginTransaction();
+                RememberGroup(phone, label, GroupAddress.Of(members));
+                transaction.Commit();
+            }
+        }
+    }
+
+    /// <summary>Earlier messages that belong to the group move to it.</summary>
+    private void RememberGroup(int phone, string label, string address)
+    {
+        // Several groups can have the same name or size, but not the same members.
+        if (GroupAddress.NamesOf(label).Count > 0) Execute("DELETE FROM groups WHERE phone = $phone AND label = $label", ("$phone", phone), ("$label", label));
+        else if (GetGroups(phone, address, label).Count > 0) return;
+        Execute("INSERT INTO groups VALUES($phone, $label, $address)", ("$phone", phone), ("$label", label), ("$address", address));
+        var members = GroupAddress.MembersOf(address).Select(m => KeyFor(phone, m)).ToHashSet();
+        MoveConversation(phone, label, address, m => m.Sender is null || members.Contains(KeyFor(phone, m.Sender)));
+    }
+
+    private void MoveConversation(int phone, string from, string to, Func<StoredMessage, bool> belongs)
+    {
+        var (old, key) = (KeyFor(phone, from), KeyFor(phone, to));
+        if (old == key) return;
+        foreach (var message in ReadMessages("WHERE conversation = $old", ("$old", old)).Where(belongs))
+            Execute("UPDATE messages SET conversation = $key, address = $to WHERE id = $id", ("$key", key), ("$to", to), ("$id", message.Id));
+        if (Scalar("SELECT 1 FROM messages WHERE conversation = $old", ("$old", old)) is not null) return;
+        Execute("""
+            INSERT INTO drafts SELECT $key, $to, text FROM drafts WHERE conversation = $old
+                ON CONFLICT(conversation) DO UPDATE SET text = text || char(10) || excluded.text;
+            DELETE FROM drafts WHERE conversation = $old;
+            UPDATE OR IGNORE pins SET conversation = $key, address = $to WHERE conversation = $old;
+            DELETE FROM pins WHERE conversation = $old;
+            """, ("$key", key), ("$to", to), ("$old", old));
+    }
+
+    /// <summary>The user has chosen who is in a group, or corrected it. Returns its new address.</summary>
+    public string SetMembers(int phone, string address, IEnumerable<string> members)
+    {
+        lock (_lock)
+        {
+            var chosen = GroupAddress.Of(members);
+            using var transaction = _db.BeginTransaction();
+            if (GroupAddress.IsUnknown(address)) RememberGroup(phone, address, chosen);
+            else
+            {
+                foreach (var (label, old) in GetGroups(phone, address))
+                    Execute("UPDATE groups SET address = $new WHERE phone = $phone AND label = $label AND address = $old",
+                        ("$new", chosen), ("$phone", phone), ("$label", label), ("$old", old));
+                MoveConversation(phone, address, chosen, _ => true);
+            }
+            transaction.Commit();
+            return chosen;
+        }
+    }
+
+    /// <summary>True if the members come from the user or the names in a notification, so they can be corrected.</summary>
+    public bool CanSetMembers(int phone, string address)
+    {
+        lock (_lock) return GroupAddress.IsUnknown(address) || (GroupAddress.IsGroup(address) && GetGroups(phone, address).Count > 0);
+    }
+
+    /// <summary>Those who have written in a group, which is a good start when the user chooses its members.</summary>
+    public IReadOnlyList<string> GetSenders(string conversation)
+    {
+        lock (_lock)
+            return [.. ReadMessages("WHERE conversation = $key AND sender IS NOT NULL ORDER BY time", ("$key", conversation)).Select(m => m.Sender!).DistinctBy(s => KeyFor(PhoneOf(conversation), s))];
+    }
+
+    /// <summary>The only number of a contact, or null.</summary>
+    public string? FindNumber(int phone, string name)
+    {
+        lock (_lock) return PhoneAddress.CanReply(name) ? name : GetNumbers(phone, name) is [var only] ? only : null;
+    }
+
+    /// <summary>A group changes address when its members become known.</summary>
+    public string CurrentAddress(int phone, string address)
+    {
+        lock (_lock)
+            return GroupAddress.IsUnknown(address) && Scalar("SELECT 1 FROM messages WHERE conversation = $key", ("$key", KeyFor(phone, address))) is null
+                && GetGroups(phone, label: address) is { Count: > 0 } known ? known[^1].Address : address;
+    }
+
+    /// <summary>Moves a message that was taken for a private one. The sender is null for a message the user has written.</summary>
+    public void MoveToGroup(StoredMessage message, string address, string? sender) =>
+        Execute("UPDATE messages SET conversation = $key, address = $address, sender = $sender WHERE id = $id",
+            ("$key", KeyFor(PhoneOf(message.Conversation), address)), ("$address", address), ("$sender", sender), ("$id", message.Id));
+
+    /// <summary>Received messages from a short time span that are not known to belong to a group.</summary>
+    public IReadOnlyList<StoredMessage> GetPrivate(int phone, DateTimeOffset from, DateTimeOffset to)
+    {
+        lock (_lock)
+            return ReadMessages("WHERE status = 0 AND sender IS NULL AND time BETWEEN $from AND $to AND phone_of(conversation) = $phone",
+                ("$from", from.ToUnixTimeMilliseconds()), ("$to", to.ToUnixTimeMilliseconds()), ("$phone", phone));
     }
 
     // ---- Contacts. Each phone has its own, but names are also looked up in those of the other phones. ----
@@ -419,6 +615,7 @@ public sealed class MessageStore : IDisposable
                     ("$phone", phone), ("$key", row.Key), ("$number", row.Address), ("$name", row.Name), ("$photo", row.Photo));
             transaction.Commit();
         }
+        ResolveGroups(phone);
     }
 
     /// <summary>Moves existing messages, drafts and pins to the keys they get with the right country.</summary>
@@ -472,6 +669,7 @@ public sealed class MessageStore : IDisposable
 
     public string GetTitle(int phone, string address)
     {
+        if (GetGroupTitle(phone, address) is { } title) return title;
         var key = KeyFor(phone, address);
         return Scalar("SELECT name FROM contacts WHERE key = person($key) AND name <> '' ORDER BY phone = $phone DESC LIMIT 1", ("$key", key), ("$phone", phone)) as string
             ?? Scalar("SELECT name FROM messages WHERE conversation = $key AND name <> '' LIMIT 1", ("$key", key)) as string
@@ -488,12 +686,12 @@ public sealed class MessageStore : IDisposable
 
     private List<StoredMessage> ReadMessages(string where, params (string, object?)[] parameters)
     {
-        using var c = Command("SELECT id, conversation, address, name, text, time, status FROM messages " + where, parameters);
+        using var c = Command("SELECT id, conversation, address, name, text, time, status, sender FROM messages " + where, parameters);
         using var r = c.ExecuteReader();
         var list = new List<StoredMessage>();
         while (r.Read())
             list.Add(new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3),
-                r.GetString(4), ToTime(r.GetInt64(5)), (MessageStatus)r.GetInt32(6)));
+                r.GetString(4), ToTime(r.GetInt64(5)), (MessageStatus)r.GetInt32(6), r.IsDBNull(7) ? null : r.GetString(7)));
         return list;
     }
 

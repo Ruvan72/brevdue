@@ -45,6 +45,9 @@ public sealed partial class PhoneCard : UserControl
             _ => (StepState.Working, "Kontakter: henter, det kan tage lidt tid...")
         };
         ContactsMark.Set(mark);
+        Show(GroupsRow, iPhone && state == LinkState.Connected);
+        GroupsMark.Set(Link.KnowsGroups ? StepState.Done : StepState.Waiting);
+        GroupsText.Text = Link.KnowsGroups ? "Gruppebeskeder" : "Gruppebeskeder: venter på iPhonen...";
         AccessText.Text = iPhone
             ? "Gå til Indstillinger > Bluetooth på iPhonen, og tryk på (i) ud for denne pc. Slå Vis notifikationer og Synkroniser kontakter til. Kan du ikke se dem, så gå tilbage, og åbn siden igen."
             : "Sig ja, hvis telefonen spørger om adgang til beskeder og kontakter. Ellers åbn Bluetooth på telefonen, vælg denne pc, og slå begge dele til.";

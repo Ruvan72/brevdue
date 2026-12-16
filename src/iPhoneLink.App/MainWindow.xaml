@@ -121,7 +121,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <PersonPicture Width="44" Height="44" DisplayName="{x:Bind InitialsName}" ProfilePicture="{x:Bind Photo}" />
+                            <PersonPicture Width="44" Height="44" DisplayName="{x:Bind InitialsName}" IsGroup="{x:Bind IsGroup}" ProfilePicture="{x:Bind Photo}" />
                             <InfoBadge Value="{x:Bind Unread}" HorizontalAlignment="Right" VerticalAlignment="Top"
                                        Visibility="{x:Bind local:SidePanel.CompactBadge(Unread, local:SidePanel.Current.IsCompact), Mode=OneWay}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
@@ -234,7 +234,12 @@
                                         <FontIcon x:Name="HeaderPinIcon" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem Text="Kopiér nummer" Click="CopyAddress_Click">
+                                <MenuFlyoutItem x:Name="HeaderMembers" Text="Ret medlemmer" Click="Members_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE716;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="HeaderCopy" Click="CopyAddress_Click">
                                     <MenuFlyoutItem.Icon>
                                         <FontIcon Glyph="&#xE8C8;" />
                                     </MenuFlyoutItem.Icon>
@@ -304,6 +309,8 @@
                                 <Rectangle Grid.Column="2" Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             </Grid>
                             <StackPanel HorizontalAlignment="{x:Bind Side}" MaxWidth="560" Spacing="4">
+                                <TextBlock Text="{x:Bind Sender, Mode=OneWay}" Visibility="{x:Bind SenderVisibility, Mode=OneWay}" Margin="2,4,0,0" TextTrimming="CharacterEllipsis"
+                                           FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <Border Background="{x:Bind Background}" CornerRadius="14" Padding="14,7,14,9" HorizontalAlignment="{x:Bind Side}">
                                     <TextBlock x:Name="MessageText" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </Border>
@@ -321,15 +328,34 @@
             <TextBlock x:Name="EmptyText" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Vælg en samtale, eller start en ny besked." />
 
-            <Grid Grid.Row="2" Padding="20,10,20,20" ColumnSpacing="10">
+            <Grid Grid.Row="2" Padding="20,10,20,20" ColumnSpacing="10" RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="Composer" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" PlaceholderText="Skriv en besked" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="160" Padding="14,11,10,10"
+                <!-- Until it is certain who a message would go to -->
+                <Border x:Name="MembersBar" Grid.ColumnSpan="2" Padding="16,12" CornerRadius="8" BorderThickness="1" Visibility="Collapsed"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="iPhonen fortæller ikke, præcis hvem der er med i gruppen. Vælg dem én gang, så kan du skrive her." />
+                        <Button Grid.Column="1" Content="Vælg medlemmer" Style="{ThemeResource AccentButtonStyle}" Click="Members_Click" />
+                    </Grid>
+                </Border>
+                <!-- Android does not let the PC send in an RCS group -->
+                <TextBlock x:Name="OutsideGroupText" Grid.ColumnSpan="2" Margin="2,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Din besked når frem til alle, men den kan lande uden for gruppen hos dem. Svar fra telefonen, hvis den skal stå i gruppen." />
+                <TextBox x:Name="Composer" Grid.Row="1" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" PlaceholderText="Skriv en besked" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="160" Padding="14,11,10,10"
                          IsSpellCheckEnabled="True" TextChanged="Composer_TextChanged" PreviewKeyDown="Composer_PreviewKeyDown"
                          AutomationProperties.Name="Skriv en besked" />
-                <Button x:Name="SendButton" Grid.Column="1" Width="48" Height="44" Padding="0" Style="{ThemeResource AccentButtonStyle}"
+                <Button x:Name="SendButton" Grid.Row="1" Grid.Column="1" Width="48" Height="44" Padding="0" Style="{ThemeResource AccentButtonStyle}"
                         VerticalAlignment="Bottom" Click="Send_Click" AutomationProperties.Name="Send" ToolTipService.ToolTip="Send (Enter)">
                     <FontIcon Glyph="&#xE724;" FontSize="18" />
                 </Button>

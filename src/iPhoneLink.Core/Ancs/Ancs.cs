@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 
 namespace iPhoneLink.Core.Ancs;
@@ -24,18 +25,36 @@ public sealed record AncsEvent(AncsEventKind Kind, byte Flags, byte Category, ui
         : new((AncsEventKind)data[0], data[1], data[2], BinaryPrimitives.ReadUInt32LittleEndian(data[4..]));
 }
 
+/// <summary>What the phone shows for one notification. An empty time means that the phone did not give one.</summary>
+public sealed record PhoneNotification(AncsEvent Event, string AppId, string Title, string Subtitle, string Message, DateTimeOffset? Time)
+{
+    /// <summary>The iPhone's own app for iMessage, SMS and RCS.</summary>
+    public const string MessagesApp = "com.apple.MobileSMS";
+
+    public static PhoneNotification Create(AncsEvent e, IReadOnlyDictionary<AncsAttribute, string> values)
+    {
+        string Value(AncsAttribute attribute) => values.GetValueOrDefault(attribute, "");
+        DateTimeOffset? time = DateTimeOffset.TryParseExact(Value(AncsAttribute.Date), "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeLocal, out var parsed) ? parsed : null;
+        return new(e, Value(AncsAttribute.AppId), Value(AncsAttribute.Title), Value(AncsAttribute.Subtitle), Value(AncsAttribute.Message), time);
+    }
+}
+
 /// <summary>Requests notification details and reassembles the fragmented reply.</summary>
 public sealed class AncsAttributeReader
 {
-    private const int RequestedCount = 3;
+    private const int RequestedCount = 5;
+    /// <summary>Longer texts are cut off by the phone.</summary>
+    public const int MaxLength = 512;
     private readonly List<byte> _buffer = [];
 
-    public static byte[] CreateRequest(uint uid, ushort maxLength = 512)
+    public static byte[] CreateRequest(uint uid)
     {
-        byte lo = (byte)maxLength, hi = (byte)(maxLength >> 8);
+        byte lo = MaxLength & 0xFF, hi = MaxLength >> 8;
         var head = new byte[5]; // command 0 (get notification attributes) + uid
         BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(1), uid);
-        return [.. head, (byte)AncsAttribute.AppId, (byte)AncsAttribute.Title, lo, hi, (byte)AncsAttribute.Message, lo, hi];
+        return [.. head, (byte)AncsAttribute.AppId, (byte)AncsAttribute.Title, lo, hi,
+            (byte)AncsAttribute.Subtitle, lo, hi, (byte)AncsAttribute.Message, lo, hi, (byte)AncsAttribute.Date];
     }
 
     public void Reset() => _buffer.Clear();

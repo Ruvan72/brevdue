@@ -42,11 +42,11 @@ public sealed class MapClient(Stream stream) : IAsyncDisposable
     }
 
     /// <summary>Success means the phone accepted the message, not that it was delivered.</summary>
-    public async Task<string?> SendAsync(string recipient, string text, CancellationToken ct = default)
+    public async Task<string?> SendAsync(IReadOnlyList<string> recipients, string text, bool asMms = false, CancellationToken ct = default)
     {
         var result = await _obex.PutAsync([
             ObexHeader.Type("x-bt/message"), ObexHeader.Name("outbox"),
-            AppParams.Header(AppParams.U8(0x14, 1))], BMessage.CreateOutgoing(recipient, text), ct);
+            AppParams.Header(AppParams.U8(0x14, 1))], BMessage.CreateOutgoing(recipients, text, asMms), ct);
         return result.Find(ObexHeaderId.Name)?.AsUnicode();
     }
 

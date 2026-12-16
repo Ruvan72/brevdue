@@ -1,4 +1,5 @@
 using iPhoneLink.Core;
+using iPhoneLink.Core.Ancs;
 using Windows.Devices.Bluetooth.Rfcomm;
 using Windows.Devices.Radios;
 
@@ -70,6 +71,12 @@ public sealed class BluetoothGateway(NotificationHub hub, string deviceId) : IPh
     public Task<Stream> OpenMessagesAsync(CancellationToken ct) => OpenAsync(PhoneConnector.MessageAccess, ct);
     public Task<Stream> OpenContactsAsync(CancellationToken ct) => OpenAsync(PhoneConnector.PhoneBookAccess, ct);
     public Task StartNotificationServerAsync() => hub.StartAsync();
+
+    public async Task WatchNotificationsAsync(Action listening, Action<PhoneNotification> onNotification, CancellationToken ct)
+    {
+        using var client = await AncsClient.FindAsync(deviceId, ct: ct) ?? throw new IOException("The phone does not offer its notifications.");
+        await client.RunAsync(onNotification, ct, listening);
+    }
 
     private async Task<Stream> OpenAsync(RfcommServiceId service, CancellationToken ct)
     {

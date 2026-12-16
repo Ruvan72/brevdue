@@ -37,7 +37,8 @@
 - [x] Live-statusvindue
 - [x] Måle historik: kun de 10 nyeste indgående, ingen sendte. 53 kontakter har billede
 - [x] Modtage RCS
-- [ ] Teste SMS og gruppebesked
+- [ ] Teste SMS
+- [x] Teste gruppebesked
 
 ## Fase 1: Beskedapp
 **Fundament**
@@ -93,11 +94,21 @@
 - [x] Antal ulæste på hver telefons navn
 - [x] Beskeder fra en lang pause hentes alle (op til 1000), afprøvet mod en simuleret telefon
 
+**Gruppebeskeder**
+- [x] Grupper er deres egne samtaler med afsenderens navn over hver besked, og man kan skrive til hele gruppen
+- [x] Android: ældre gruppebeskeder flyttes ud af de private tråde, afprøvet med en rigtig telefon
+- [x] iPhone: gruppen findes via notifikationen, og forbindelsen til den oprettes uden hjælp fra brugeren
+- [x] Er appen i tvivl om medlemmerne, kan man ikke skrive, før man har valgt dem
+- [ ] Modtage og sende i en gruppe fra selve appen med begge telefoner
+- [x] Se, hvor modtagerne ser en gruppebesked sendt fra Android: den lander uden for RCS-gruppen, så appen advarer over skrivefeltet
+- [ ] Se, hvad iPhonen skriver ved større grupper og grupper med navn
+- [ ] Starte en ny gruppe fra pc'en
+
 **Mangler**
 - [ ] Hente mere end 100 nye beskeder fra en rigtig Android-telefon
 - [ ] Sende fra appen via begge telefoner
 - [ ] Parre en Android-telefon direkte fra guiden
-- [ ] Android: gruppebeskeder og MMS med billede
+- [ ] Android: MMS med billede
 - [ ] Hente billeder i MMS fra Android
 - [ ] Vurdere, om appen skal have et nyt navn
 

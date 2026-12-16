@@ -22,8 +22,6 @@ using Windows.System;
 
 namespace iPhoneLink.App;
 
-public sealed record ContactSuggestion(string Name, string Number);
-
 public sealed partial class MainWindow : Window
 {
     private readonly MessageStore _store;
@@ -285,9 +283,15 @@ public sealed partial class MainWindow : Window
         {
             // Learning the country from the contacts can change the key.
             _phone = _store.Resolve(_phone);
+            if (_store.CurrentAddress(_phone, _address) != _address)
+            {
+                OpenConversation(_phone, _address); // the members of the group have become known
+                return;
+            }
             _key = _store.KeyFor(_phone, _address);
             if (_active && _store.MarkRead(_key)) _links.Find(_phone)?.Sync.Wake();
             HeaderTitle.Text = _store.GetTitle(_phone, _address);
+            HeaderPicture.IsGroup = GroupAddress.IsGroup(_address);
             HeaderPicture.DisplayName = ConversationItem.InitialsOf(HeaderTitle.Text);
             HeaderPicture.ProfilePicture = ConversationItem.PhotoOf(_key, _store.GetPhoto(_key));
         }
@@ -515,6 +519,10 @@ public sealed partial class MainWindow : Window
     {
         var pinned = _key is not null && _store.IsPinned(_key);
         (HeaderPin.Text, HeaderPinIcon.Glyph) = (ConversationItem.PinTextOf(pinned), ConversationItem.PinGlyphOf(pinned));
+        if (_address is null) return;
+        HeaderMembers.Visibility = _store.CanSetMembers(_phone, _address) ? Visibility.Visible : Visibility.Collapsed;
+        HeaderCopy.Text = GroupAddress.IsGroup(_address) ? "Kopiér numre" : "Kopiér nummer";
+        HeaderCopy.Visibility = GroupAddress.IsUnknown(_address) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void HeaderPin_Click(object sender, RoutedEventArgs e)
@@ -524,25 +532,44 @@ public sealed partial class MainWindow : Window
 
     private void CopyAddress_Click(object sender, RoutedEventArgs e)
     {
+        if (_address is null) return;
         var data = new DataPackage();
-        data.SetText(HeaderAddress.Text);
+        data.SetText(GroupAddress.IsGroup(_address) ? string.Join(", ", GroupAddress.MembersOf(_address)) : _address);
         Clipboard.SetContent(data);
+    }
+
+    /// <summary>Nothing is sent to a group before the user has said who is in it, if the phone does not tell.</summary>
+    private void Members_Click(object sender, RoutedEventArgs e)
+    {
+        if (_address is null) return;
+        var (phone, address) = (_phone, _address);
+        var dialog = new MembersDialog(_store, phone, address);
+        dialog.PrimaryButtonClick += (_, _) =>
+        {
+            SaveDraft();
+            var current = _store.SetMembers(phone, _store.CurrentAddress(phone, address), dialog.Members);
+            if (_phone == phone && _address == address) OpenConversation(phone, current, draftIsSaved: true);
+            else Refresh();
+        };
+        ShowDialog(dialog);
     }
 
     // ---- Conversation and drafts ----
 
     private void OpenConversation(Conversation conversation) => OpenConversation(conversation.Phone, conversation.Address);
 
-    private void OpenConversation(int phone, string address)
+    private void OpenConversation(int phone, string address, bool draftIsSaved = false)
     {
-        SaveDraft(); // of the conversation being left
+        if (!draftIsSaved) SaveDraft(); // of the conversation being left
+        address = _store.CurrentAddress(phone, address);
         (_phone, _address) = (phone, address);
         _key = _store.KeyFor(phone, address);
         _messages.Clear();
         (_hits, _searched) = ([], default);
         Composer.Text = _store.GetDraft(_key);
         Composer.Select(Composer.Text.Length, 0);
-        HeaderAddress.Text = address;
+        HeaderAddress.Text = !GroupAddress.IsGroup(address) ? address
+            : GroupAddress.IsUnknown(address) ? "Medlemmerne er ikke valgt endnu" : $"Gruppe med {GroupAddress.MembersOf(address).Count + 1} personer";
         Header.Visibility = Visibility.Visible;
         NewHeader.Visibility = Visibility.Collapsed;
         ShowState(); // about this phone
@@ -572,6 +599,10 @@ public sealed partial class MainWindow : Window
         Composer.IsReadOnly = !connected;
         Composer.Opacity = connected ? 1 : 0.6;
         SendButton.IsEnabled = canReply && connected;
+        var unknown = _address is not null && GroupAddress.IsUnknown(_address);
+        OutsideGroupText.Visibility = canReply && GroupAddress.IsGroup(_address!) && _links.Find(_phone) is { Phone.IsIPhone: false } ? Visibility.Visible : Visibility.Collapsed;
+        MembersBar.Visibility = unknown ? Visibility.Visible : Visibility.Collapsed;
+        Composer.Visibility = SendButton.Visibility = unknown ? Visibility.Collapsed : Visibility.Visible;
         Composer.PlaceholderText = _address is not null && !canReply ? "Denne afsender kan ikke besvares"
             : connected ? "Skriv en besked" : _links.Find(_phone) is { } link ? $"Du kan skrive, når der er kontakt til {link.Name}" 
             : _store.GetPhones().Any(p => p.Id == _phone && p.InUse) ? "Du kan skrive, når appen har fundet telefonen" : "Telefonen bruges ikke længere";
@@ -650,21 +681,17 @@ public sealed partial class MainWindow : Window
 
     private void RecipientBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        var text = args.QueryText.Trim();
         if (FromBox.SelectedItem is not PhoneLink { Id: var phone }) { ShowSetup(); return; }
-        if (args.ChosenSuggestion is ContactSuggestion chosen) OpenConversation(phone, chosen.Number);
-        else if (text.Count(char.IsAsciiDigit) >= 3 && !text.Any(char.IsLetter) || text.Contains('@')) OpenConversation(phone, text);
-        // A name is only accepted when it is unambiguous; otherwise the user picks from the list.
-        else if (Suggest(text) is { Count: 1 } only) OpenConversation(phone, only[0].Number);
+        if (ContactSuggestion.Choose(_store, phone, args) is { } number) OpenConversation(phone, number);
         else
         {
-            sender.ItemsSource = Suggest(text);
+            sender.ItemsSource = Suggest(args.QueryText);
             sender.IsSuggestionListOpen = true;
         }
     }
 
     private List<ContactSuggestion> Suggest(string text) =>
-        text.Trim().Length == 0 ? [] : [.. _store.FindContacts(text, (FromBox.SelectedItem as PhoneLink)?.Id ?? 0).Select(c => new ContactSuggestion(c.Name, c.Number))];
+        ContactSuggestion.Find(_store, (FromBox.SelectedItem as PhoneLink)?.Id ?? 0, text);
 
     // ---- Connection ----
 
@@ -858,7 +885,7 @@ public sealed partial class MainWindow : Window
             .AddArgument("address", message.Address)
             .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture))
             .AddText(_store.GetTitle(link.Id, message.Address))
-            .AddText(Display.Text(message.Text));
+            .AddText((message.Sender is null ? "" : _store.GetSenderName(message) + ": ") + Display.Text(message.Text));
         if (PhoneLabel(link.Id) is { } label) builder.SetAttributionText(label.Name);
         if (PhoneAddress.CanReply(message.Address))
             builder.AddTextBox("reply", "Skriv et svar", "")

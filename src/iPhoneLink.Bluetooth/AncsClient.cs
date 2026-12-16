@@ -7,36 +7,98 @@ using Windows.Devices.Enumeration;
 
 namespace iPhoneLink.Bluetooth;
 
-public sealed record PhoneNotification(AncsEvent Event, string AppId, string Title, string Message);
-
 /// <summary>Receives notifications from all apps on the phone over Bluetooth LE.</summary>
 public sealed class AncsClient : IDisposable
 {
+    private static readonly TimeSpan ConnectsWithin = TimeSpan.FromMinutes(5);
+    private static readonly Guid OfferedService = new("5d0b3c1e-5b0f-4f0e-9d0a-3f6f2a7c1b10"), OfferedValue = new("5d0b3c1e-5b0f-4f0e-9d0a-3f6f2a7c1b11");
     private readonly BluetoothLEDevice _device;
+    private readonly GattSession _session;
     private readonly GattDeviceService _service;
     private readonly Channel<AncsEvent> _events = Channel.CreateUnbounded<AncsEvent>();
     private readonly AncsAttributeReader _reader = new();
     private TaskCompletionSource<(uint, IReadOnlyDictionary<AncsAttribute, string>)>? _pending;
 
-    private AncsClient(BluetoothLEDevice device, GattDeviceService service) => (_device, _service) = (device, service);
+    private AncsClient(BluetoothLEDevice device, GattSession session, GattDeviceService service) => (_device, _session, _service) = (device, session, service);
 
-    /// <summary>Looks through paired LE devices for one that exposes ANCS. Returns null if there is none.</summary>
-    public static async Task<AncsClient?> FindAsync(Action<string> log)
+    /// <summary>
+    /// Looks through paired LE devices for one that exposes ANCS. Returns null if there is none.
+    /// A phone is paired twice, for Bluetooth and Bluetooth LE, with the same address.
+    /// </summary>
+    /// <param name="deviceId">The phone's id for ordinary Bluetooth, or null for any phone.</param>
+    public static async Task<AncsClient?> FindAsync(string? deviceId, Action<string>? log = null, CancellationToken ct = default)
     {
-        foreach (var info in await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)))
+        foreach (var info in await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)).AsTask(ct))
         {
-            var device = await BluetoothLEDevice.FromIdAsync(info.Id);
+            if (deviceId is not null && AddressOf(info.Id) != AddressOf(deviceId)) continue;
+            var device = await BluetoothLEDevice.FromIdAsync(info.Id).AsTask(ct);
             if (device is null) continue;
-            var result = await device.GetGattServicesForUuidAsync(AncsIds.Service, BluetoothCacheMode.Uncached);
-            log($"{info.Name}: {result.Status}, ANCS {(result.Services.Count > 0 ? "found" : "not found")}");
-            if (result.Services.Count > 0) return new(device, result.Services[0]);
-            device.Dispose();
+            GattSession? session = null;
+            try
+            {
+                session = await GattSession.FromDeviceIdAsync(device.BluetoothDeviceId).AsTask(ct);
+                if (deviceId is not null) session.MaintainConnection = true; // otherwise Windows does not connect until something is asked
+                if (deviceId is not null) await WaitForConnectionAsync(device, ct);
+                var result = await device.GetGattServicesForUuidAsync(AncsIds.Service, BluetoothCacheMode.Uncached).AsTask(ct);
+                log?.Invoke($"{info.Name}: {result.Status}, ANCS {(result.Services.Count > 0 ? "found" : "not found")}");
+                if (result.Services.Count > 0)
+                {
+                    var client = new AncsClient(device, session, result.Services[0]);
+                    (device, session) = (null, null);
+                    return client;
+                }
+            }
+            finally
+            {
+                session?.Dispose();
+                device?.Dispose();
+            }
         }
         return null;
     }
 
-    public async Task RunAsync(Action<PhoneNotification> onNotification, CancellationToken ct)
+    private static string AddressOf(string deviceId) => deviceId[(deviceId.LastIndexOf('-') + 1)..];
+
+    /// <summary>
+    /// The PC cannot reach an iPhone this way by itself. The phone connects within seconds when it sees that the PC offers something,
+    /// so a service without a purpose of its own is offered until then.
+    /// </summary>
+    private static async Task WaitForConnectionAsync(BluetoothLEDevice device, CancellationToken ct)
     {
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Check(BluetoothLEDevice d, object? _)
+        {
+            if (d.ConnectionStatus == BluetoothConnectionStatus.Connected) connected.TrySetResult();
+        }
+        device.ConnectionStatusChanged += Check;
+        GattServiceProvider? offer = null;
+        try
+        {
+            Check(device, null);
+            if (connected.Task.IsCompleted) return;
+            offer = (await GattServiceProvider.CreateAsync(OfferedService).AsTask(ct)).ServiceProvider ?? throw new IOException("The PC cannot offer a Bluetooth LE service.");
+            await offer.Service.CreateCharacteristicAsync(OfferedValue, new()
+            {
+                CharacteristicProperties = GattCharacteristicProperties.Read,
+                ReadProtectionLevel = GattProtectionLevel.EncryptionRequired
+            }).AsTask(ct);
+            offer.StartAdvertising(new() { IsConnectable = true, IsDiscoverable = true });
+            await connected.Task.WaitAsync(ConnectsWithin, ct);
+        }
+        finally
+        {
+            device.ConnectionStatusChanged -= Check;
+            try { offer?.StopAdvertising(); } catch (Exception) { } // the radio is off
+        }
+    }
+
+    /// <summary>Runs until the connection is lost. What the phone already shows is reported first.</summary>
+    public async Task RunAsync(Action<PhoneNotification> onNotification, CancellationToken ct, Action? listening = null)
+    {
+        _device.ConnectionStatusChanged += (device, _) =>
+        {
+            if (device.ConnectionStatus != BluetoothConnectionStatus.Connected) _events.Writer.TryComplete(new IOException("The phone disconnected."));
+        };
         var data = await GetAsync(AncsIds.DataSource);
         var source = await GetAsync(AncsIds.NotificationSource);
         var control = await GetAsync(AncsIds.ControlPoint);
@@ -53,6 +115,7 @@ public sealed class AncsClient : IDisposable
         // Subscribe to the data channel first, so no reply can be missed.
         await SubscribeAsync(data);
         await SubscribeAsync(source);
+        listening?.Invoke();
 
         await foreach (var e in _events.Reader.ReadAllAsync(ct))
         {
@@ -71,8 +134,7 @@ public sealed class AncsClient : IDisposable
                 if (write.Status != GattCommunicationStatus.Success) continue; // the notification is already gone
                 var (uid, values) = await pending.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
                 if (uid == e.Uid)
-                    onNotification(new(e, values.GetValueOrDefault(AncsAttribute.AppId, ""),
-                        values.GetValueOrDefault(AncsAttribute.Title, ""), values.GetValueOrDefault(AncsAttribute.Message, "")));
+                    onNotification(PhoneNotification.Create(e, values));
             }
             catch (TimeoutException) { }
         }
@@ -96,6 +158,7 @@ public sealed class AncsClient : IDisposable
     public void Dispose()
     {
         _service.Dispose();
+        _session.Dispose();
         _device.Dispose();
     }
 }

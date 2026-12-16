@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Threading.Channels;
 using iPhoneLink.Core;
+using iPhoneLink.Core.Ancs;
 using iPhoneLink.Core.Map;
 using iPhoneLink.Core.Obex;
 using iPhoneLink.Core.Pbap;
@@ -21,11 +22,15 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private const int ImportStep = 20, MaxNotifications = 5;
     private const ushort MaxHistory = 1000, PageSize = 100;
     private static readonly TimeSpan LookBackInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan WatchAgainAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
-    private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}";
+    private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}",
+        _ownMeta = $"own:{phone}", _groupsMeta = $"groups:{phone}";
+    private readonly GroupNotifications _notifications = new(store, phone);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private Task _contacts = Task.CompletedTask;
     private DateTime _lookedBack;
+    private bool _isIPhone;
 
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Shorter while something is unread, to notice soon when it is read on the phone.</summary>
@@ -37,6 +42,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
 
     public event Action<LinkState>? StateChanged;
     public event Action<ContactsState>? ContactsChanged;
+    /// <summary>False when an iPhone does not tell which messages belong to a group.</summary>
+    public bool KnowsGroups => _notifications.IsListening;
+    public event Action? GroupsChanged;
     /// <summary>Messages, their status or contacts changed.</summary>
     public event Action? DataChanged;
     /// <summary>A new unread message arrived (not raised for the first import).</summary>
@@ -116,16 +124,54 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         {
             connected();
             SetState(LinkState.Connected);
-            while (true)
+            _isIPhone = store.GetPhones().Any(p => p.Id == phone && p.IsIPhone);
+            using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var watching = _isIPhone ? WatchNotificationsAsync(ended.Token) : Task.CompletedTask;
+            try
             {
-                var firstImport = store.GetMeta(_importedMeta) != "1";
-                await SyncInboxAsync(map, firstImport, ct);
-                await SyncSentAsync(map, firstImport, ct);
-                if (firstImport) store.SetMeta(_importedMeta, "1");
-                await SendQueueAsync(map, ct);
-                if (_contacts.IsCompleted && ContactsAreOld()) _contacts = SyncContactsAsync(ct);
-                await WaitAsync(store.HasRecentUnread(phone) ? UnreadPollInterval : PollInterval, ct);
+                while (true)
+                {
+                    var firstImport = store.GetMeta(_importedMeta) != "1";
+                    // Messages from before the app knew about groups are looked at again once.
+                    var findGroups = !_isIPhone && store.GetMeta(_groupsMeta) != "1";
+                    await SyncInboxAsync(map, firstImport, findGroups, ct);
+                    await SyncSentAsync(map, firstImport, findGroups, ct);
+                    if (firstImport) store.SetMeta(_importedMeta, "1");
+                    if (findGroups) store.SetMeta(_groupsMeta, "1");
+                    await SendQueueAsync(map, ct);
+                    if (_contacts.IsCompleted && ContactsAreOld()) _contacts = SyncContactsAsync(ct);
+                    await WaitAsync(store.HasRecentUnread(phone) ? UnreadPollInterval : PollInterval, ct);
+                }
             }
+            finally
+            {
+                await ended.CancelAsync();
+                await watching;
+            }
+        }
+    }
+
+    /// <summary>An iPhone only tells which group a message belongs to in its notifications. Messages work without them.</summary>
+    private async Task WatchNotificationsAsync(CancellationToken ct)
+    {
+        void SetListening(bool value)
+        {
+            if (_notifications.SetListening(value)) GroupsChanged?.Invoke();
+        }
+        _notifications.Start();
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Run(() => gateway.WatchNotificationsAsync(() => SetListening(true), n =>
+                {
+                    if (_notifications.Add(n)) DataChanged?.Invoke();
+                }, ct), ct);
+            }
+            catch (Exception) { } // out of reach, or another program is using them: tried again in a moment
+            SetListening(false);
+            try { await Task.Delay(WatchAgainAfter, ct); }
+            catch (OperationCanceledException) { }
         }
     }
 
@@ -133,10 +179,10 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     /// An iPhone only offers the latest 10 messages, an Android phone all of them. After the first time, only as many as needed
     /// to reach one that is known already, or the given time. Oldest first, so nothing is skipped if the link breaks halfway.
     /// </summary>
-    private async Task<IReadOnlyList<MapMessageInfo>> ListAsync(MapClient map, string folder, bool firstImport, Func<MapMessageInfo, string?> keyOf,
+    private async Task<IReadOnlyList<MapMessageInfo>> ListAsync(MapClient map, string folder, bool everything, Func<MapMessageInfo, string?> keyOf,
         DateTimeOffset? backTo, CancellationTokenSource timeout)
     {
-        if (firstImport) return [.. (await map.ListAsync(folder, MaxHistory, timeout.Token)).Reverse()];
+        if (everything) return [.. (await map.ListAsync(folder, MaxHistory, timeout.Token)).Reverse()];
         var all = new List<MapMessageInfo>();
         var handles = new HashSet<string>();
         for (ushort offset = 0; offset < MaxHistory; offset += PageSize)
@@ -167,7 +213,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         await SendQueueAsync(map, ct);
     }
 
-    private async Task SyncInboxAsync(MapClient map, bool firstImport, CancellationToken ct)
+    private async Task SyncInboxAsync(MapClient map, bool firstImport, bool findGroups, CancellationToken ct)
     {
         using var timeout = Timeout(ct);
         var changed = false;
@@ -175,7 +221,8 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         // Older ones are only looked at now and then, to see if they have been read on the phone.
         DateTimeOffset? backTo = null;
         if (DateTime.UtcNow - _lookedBack > LookBackInterval) (backTo, _lookedBack) = (store.OldestToSettle(phone), DateTime.UtcNow);
-        var list = await ListAsync(map, "inbox", firstImport, InboxKey, backTo, timeout);
+        var list = await ListAsync(map, "inbox", firstImport || findGroups, InboxKey, backTo, timeout);
+        if (!_isIPhone) LearnOwnNumbers(list);
         for (var i = 0; i < list.Count; i++)
         {
             var info = list[i];
@@ -192,10 +239,18 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
                         catch (ObexException) { } // refused: asking again would not help
                     store.PhoneTold(dedupe); // not reached if the link broke, so it is retried
                 }
+                if (findGroups && await MoveToGroupAsync(map, info, dedupe, sender, timeout.Token))
+                {
+                    changed = true;
+                    if (++added % ImportStep == 0) await PauseImportAsync(map, timeout, ct);
+                }
                 continue;
             }
-            var text = await GetTextAsync(map, info, timeout.Token);
-            var stored = store.AddIncoming(phone, sender, info.SenderName, text, ParseTime(info.DateTime), info.IsRead, dedupe);
+            var (text, group) = await GetContentAsync(map, info, timeout.Token);
+            var time = ParseTime(info.DateTime);
+            StoredMessage? Store(string? group) =>
+                store.AddIncoming(phone, group ?? sender, info.SenderName, text, time, info.IsRead, dedupe, group is null ? null : sender);
+            var stored = _isIPhone ? await _notifications.StoreAsync(sender, text, time, Store, ct) : Store(group);
             if (stored is null) continue;
             changed = true;
             // After a long pause the number of unread messages says enough.
@@ -206,32 +261,72 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     }
 
     /// <summary>What was written on the phone itself. An iPhone does not share it.</summary>
-    private async Task SyncSentAsync(MapClient map, bool firstImport, CancellationToken ct)
+    private async Task SyncSentAsync(MapClient map, bool firstImport, bool findGroups, CancellationToken ct)
     {
         using var timeout = Timeout(ct);
         IReadOnlyList<MapMessageInfo> sent;
-        try { sent = await ListAsync(map, "sent", firstImport, SentKey, null, timeout); }
+        try { sent = await ListAsync(map, "sent", firstImport || findGroups, SentKey, null, timeout); }
         catch (ObexException) { return; } // not shared, or busy right now: asked again next time
         var changed = false;
         var added = 0;
         foreach (var info in sent)
         {
             timeout.CancelAfter(OperationTimeout);
-            if (SentKey(info) is not { } dedupe || store.IsKnown(dedupe)) continue;
-            store.AddSent(phone, info.RecipientAddress!, info.RecipientName, await GetTextAsync(map, info, timeout.Token), ParseTime(info.DateTime), dedupe);
+            if (SentKey(info) is not { } dedupe) continue;
+            if (!store.IsKnown(dedupe))
+            {
+                var (text, group) = await GetContentAsync(map, info, timeout.Token);
+                store.AddSent(phone, group ?? info.RecipientAddress!, group is null ? info.RecipientName : null, text, ParseTime(info.DateTime), dedupe);
+            }
+            else if (!findGroups || !await MoveToGroupAsync(map, info, dedupe, null, timeout.Token)) continue;
             changed = true;
             if (++added % ImportStep == 0) await PauseImportAsync(map, timeout, ct);
         }
         if (changed) DataChanged?.Invoke();
     }
 
-    private static async Task<string> GetTextAsync(MapClient map, MapMessageInfo info, CancellationToken ct)
+    /// <summary>The text, and the address of the group if an Android phone tells that the message belongs to one.</summary>
+    private async Task<(string Text, string? Group)> GetContentAsync(MapClient map, MapMessageInfo info, CancellationToken ct)
     {
-        var text = info.Subject;
+        var (text, group) = (info.Subject, (string?)null);
         // An iPhone needs to be asked for attachments to mention them; an Android phone would send the whole picture.
-        try { text = (await map.GetAsync(info.Handle, attachments: info.Type != "MMS", ct)).Text; }
+        try
+        {
+            var message = await map.GetAsync(info.Handle, attachments: info.Type != "MMS", ct);
+            (text, group) = (message.Text, GroupOf(message.People));
+        }
         catch (ObexException) { } // deleted in the meantime, or unreadable: keep the preview text
-        return text.Length > 0 || info.Type != "MMS" ? text : MmsText.Attachment;
+        return (text.Length > 0 || info.Type != "MMS" ? text : MmsText.Attachment, group);
+    }
+
+    private string? GroupOf(IReadOnlyList<string> people)
+    {
+        // Without knowing the phone's own number, a private conversation would look like a group of two.
+        if (people.Count < 3 || store.GetMeta(_ownMeta) is not { Length: > 0 } own) return null;
+        var members = people.Where(PhoneAddress.CanReply).DistinctBy(p => store.KeyFor(phone, p))
+            .Where(p => !own.Split(';').Contains(store.KeyFor(phone, p))).ToList();
+        return members.Count > 1 ? GroupAddress.Of(members) : null;
+    }
+
+    private async Task<bool> MoveToGroupAsync(MapClient map, MapMessageInfo info, string dedupe, string? sender, CancellationToken ct)
+    {
+        if (info.Type != "MMS" || (await GetContentAsync(map, info, ct)).Group is not { } group) return false;
+        if (store.Find(dedupe) is not { } message || message.Conversation == store.KeyFor(phone, group)) return false;
+        store.MoveToGroup(message, group, sender);
+        return true;
+    }
+
+    /// <summary>The receiver of an SMS is the phone itself. There can be two SIM cards.</summary>
+    private void LearnOwnNumbers(IReadOnlyList<MapMessageInfo> inbox)
+    {
+        static bool IsNumber(string? address) => address is not null && PhoneAddress.CanReply(address) && !GroupAddress.IsGroup(address);
+        var known = (store.GetMeta(_ownMeta) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var receivers = inbox.Where(m => IsNumber(m.RecipientAddress) && m.RecipientAddress != m.SenderAddress)
+            .GroupBy(m => store.KeyFor(phone, m.RecipientAddress!)).ToList();
+        var own = receivers.Where(r => r.Any(m => m.Type.StartsWith("SMS"))).Select(r => r.Key).Union(known).ToList();
+        // A phone that has only received MMS and RCS: the one that occurs most, as another member of a group can also be a receiver.
+        if (own.Count == 0 && receivers.MaxBy(r => r.Count()) is { } most) own.Add(most.Key);
+        if (own.Count > known.Length) store.SetMeta(_ownMeta, GroupAddress.Of(own));
     }
 
     private async Task SendQueueAsync(MapClient map, CancellationToken ct)
@@ -245,7 +340,8 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             var result = MessageStatus.Uncertain;
             try
             {
-                await map.SendAsync(message.Address, message.Text, timeout.Token);
+                var members = GroupAddress.MembersOf(message.Address);
+                await map.SendAsync(members.Count > 0 ? members : [message.Address], message.Text, asMms: members.Count > 0 && !_isIPhone, timeout.Token);
                 result = MessageStatus.Sent;
             }
             catch (Exception e) when (e is ObexException or ArgumentException) { result = MessageStatus.Failed; } // clear refusal

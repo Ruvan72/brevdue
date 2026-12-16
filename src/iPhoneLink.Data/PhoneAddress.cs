@@ -9,6 +9,9 @@ public static class PhoneAddress
     public static string Normalize(string address, string? region = null)
     {
         address = address.Trim();
+        if (GroupAddress.IsUnknown(address)) return address;
+        if (GroupAddress.MembersOf(address) is { Count: > 0 } members)
+            return GroupAddress.Of(members.Select(m => Normalize(m, region)).Distinct().Order(StringComparer.Ordinal)); // the order does not matter
         if (address.Contains('@')) return address.ToLowerInvariant();
         if (address.Any(char.IsLetter)) return address; // named sender such as a parcel service
         var util = PhoneNumberUtil.GetInstance();
@@ -32,7 +35,7 @@ public static class PhoneAddress
         }).Where(r => r is not null).GroupBy(r => r).MaxBy(g => g.Count())?.Key;
     }
 
-    /// <summary>Named senders have no number to reply to.</summary>
-    public static bool CanReply(string address) =>
-        address.Contains('@') || (address.Any(char.IsAsciiDigit) && !address.Any(char.IsLetter));
+    /// <summary>Named senders have no number to reply to, and neither has a group before its members are known.</summary>
+    public static bool CanReply(string address) => !GroupAddress.IsUnknown(address) &&
+        (address.Contains('@') || (address.Any(char.IsAsciiDigit) && !address.Any(char.IsLetter)));
 }

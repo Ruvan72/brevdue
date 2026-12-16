@@ -17,6 +17,7 @@ public sealed class PhoneLink
     public int Id => Phone.Id;
     public string Name => Phone.Name;
     public LinkState State => _fixedState ?? Sync.State;
+    public bool KnowsGroups => _fixedState is not null || Sync.KnowsGroups;
 
     internal void Start(Task after) => _running = Task.Run(async () =>
     {
@@ -100,6 +101,7 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         var link = new PhoneLink(phone, sync, demo ? LinkState.Connected : null);
         sync.StateChanged += _ => Changed?.Invoke();
         sync.ContactsChanged += _ => Changed?.Invoke();
+        sync.GroupsChanged += () => Changed?.Invoke();
         sync.DataChanged += () => DataChanged?.Invoke();
         sync.MessageArrived += message => MessageArrived?.Invoke(link, message);
         _all = [.. _all.Append(link).OrderBy(l => l.Id)];

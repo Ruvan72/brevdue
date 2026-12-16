@@ -3,22 +3,26 @@ using System.Text;
 namespace iPhoneLink.Core.Map;
 
 /// <summary>The message envelope MAP uses for both reading and sending.</summary>
-public sealed record BMessage(string Type, bool IsRead, string Folder, string? SenderName, string? SenderAddress, string Text)
+/// <param name="People">Sender and receivers of an MMS, with the phone's own number among them. Empty for other types, which do not tell.</param>
+public sealed record BMessage(string Type, bool IsRead, string Folder, string? SenderName, string? SenderAddress, string Text, IReadOnlyList<string> People)
 {
-    public static byte[] CreateOutgoing(string recipient, string text)
+    /// <param name="asMms">Android only sends one message to a whole group as an MMS. An iPhone chooses the type itself and does not accept MMS.</param>
+    public static byte[] CreateOutgoing(IReadOnlyList<string> recipients, string text, bool asMms = false)
     {
-        if (string.IsNullOrWhiteSpace(recipient) || recipient.Any(char.IsControl))
-            throw new ArgumentException("Invalid recipient.", nameof(recipient));
+        if (recipients.Count == 0 || recipients.Any(r => string.IsNullOrWhiteSpace(r) || r.Any(char.IsControl)))
+            throw new ArgumentException("Invalid recipient.", nameof(recipients));
         if (string.IsNullOrEmpty(text)) throw new ArgumentException("The message is empty.", nameof(text));
 
         // A text line that looks like the end marker is escaped with a slash.
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(l => l.StartsWith("END:MSG") ? "/" + l : l);
-        var content = $"BEGIN:MSG\r\n{string.Join("\r\n", lines)}\r\nEND:MSG\r\n";
+        // Android removes CR LF from an MMS, so its line breaks are a single LF.
+        var content = $"BEGIN:MSG\r\n{string.Join(asMms ? "\n" : "\r\n", lines)}\r\nEND:MSG\r\n";
+        var to = string.Concat(recipients.Select(r => $"BEGIN:VCARD\r\nVERSION:2.1\r\nN:\r\nTEL:{r.Trim()}\r\nEND:VCARD\r\n"));
         return Encoding.UTF8.GetBytes(
-            "BEGIN:BMSG\r\nVERSION:1.0\r\nSTATUS:UNREAD\r\nTYPE:SMS_GSM\r\nFOLDER:telecom/msg/outbox\r\n" +
+            $"BEGIN:BMSG\r\nVERSION:1.0\r\nSTATUS:UNREAD\r\nTYPE:{(asMms ? "MMS" : "SMS_GSM")}\r\nFOLDER:telecom/msg/outbox\r\n" +
             "BEGIN:VCARD\r\nVERSION:2.1\r\nN:\r\nTEL:\r\nEND:VCARD\r\n" +
-            $"BEGIN:BENV\r\nBEGIN:VCARD\r\nVERSION:2.1\r\nN:\r\nTEL:{recipient.Trim()}\r\nEND:VCARD\r\n" +
-            $"BEGIN:BBODY\r\nCHARSET:UTF-8\r\nLENGTH:{Encoding.UTF8.GetByteCount(content)}\r\n" +
+            $"BEGIN:BENV\r\n{to}" +
+            $"BEGIN:BBODY\r\n{(asMms ? "ENCODING:8BIT\r\n" : "")}CHARSET:UTF-8\r\nLENGTH:{Encoding.UTF8.GetByteCount(content)}\r\n" +
             content + "END:BBODY\r\nEND:BENV\r\nEND:BMSG\r\n");
     }
 
@@ -54,6 +58,7 @@ public sealed record BMessage(string Type, bool IsRead, string Folder, string? S
             }
         }
         var content = string.Join("\n", text);
-        return new(type, status.Equals("READ", StringComparison.OrdinalIgnoreCase), folder, name, address, type == "MMS" ? MmsText.Parse(content) : content);
+        return new(type, status.Equals("READ", StringComparison.OrdinalIgnoreCase), folder, name, address, type == "MMS" ? MmsText.Parse(content) : content,
+            type == "MMS" ? MmsText.PeopleOf(content) : []);
     }
 }

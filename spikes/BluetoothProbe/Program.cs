@@ -187,7 +187,7 @@ async Task Send()
     if (Console.ReadLine()?.Trim().ToLowerInvariant() != "ja") { Console.WriteLine("Ikke sendt."); return; }
     await using var map = await OpenMap();
     using var timeout = Timeout(60);
-    await map.SendAsync(to, text, timeout.Token);
+    await map.SendAsync([to], text, ct: timeout.Token);
     Console.WriteLine("Telefonen har accepteret beskeden. Tjek på iPhonen, at den blev sendt, og med hvilken farve.");
 }
 
@@ -216,11 +216,11 @@ async Task Listen()
 
 async Task Ancs()
 {
-    using var client = await AncsClient.FindAsync(s => Console.WriteLine($"BLE: {s}"));
+    using var client = await AncsClient.FindAsync(null, s => Console.WriteLine($"BLE: {s}"));
     if (client is null) { Console.WriteLine("ANCS: ikke tilgængelig på nogen parret BLE-enhed."); return; }
     Console.WriteLine("ANCS: lytter");
     await client.RunAsync(n => Console.WriteLine(
-        $"NOTIFIKATION {n.Event.Kind} app={n.AppId} titel={Mask(n.Title)} tekst={Mask(n.Message)}{(n.Event.IsPreExisting ? " (gammel)" : "")}"), stop.Token);
+        $"NOTIFIKATION {n.Event.Kind} app={n.AppId} titel={Mask(n.Title)} undertitel={Mask(n.Subtitle)} tekst={Mask(n.Message)}{(n.Event.IsPreExisting ? " (gammel)" : "")}"), stop.Token);
 }
 
 async Task Monitor()

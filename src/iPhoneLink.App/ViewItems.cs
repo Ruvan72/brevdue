@@ -63,11 +63,14 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     public string Title => Source.Title;
     /// <summary>Initials make no sense for a bare number.</summary>
     public static string InitialsOf(string title) => title.Any(char.IsLetter) ? title : "";
+    public bool IsGroup => GroupAddress.IsGroup(Source.Address);
     public string InitialsName => InitialsOf(Source.Title);
     public ImageSource? Photo { get; }
     /// <summary>As it was when the row was made, so it is seen to differ after midnight.</summary>
     public string Time { get; }
-    public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : Display.Text(Source.LastText)).ReplaceLineEndings(" ");
+    public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : LastSender + Display.Text(Source.LastText)).ReplaceLineEndings(" ");
+    /// <summary>The first name is enough to tell who wrote last in a group.</summary>
+    private string LastSender => Source.LastSender == "" ? "" : (Source.LastSender.Any(char.IsLetter) ? Source.LastSender.Split(' ')[0] : Source.LastSender) + ": ";
     public static string PinTextOf(bool pinned) => pinned ? "Frigør fra toppen" : "Fastgør øverst";
     public static string PinGlyphOf(bool pinned) => pinned ? "\uE77A" : "\uE718";
     public string PinText => PinTextOf(Source.Pinned);
@@ -120,6 +123,9 @@ public sealed partial class MessageItem(StoredMessage message, StoredMessage? pr
     public string Day { get; private set; } = message.Time.Date == previous?.Time.Date ? "" : Display.Day(message.Time);
     public Visibility DayVisibility => Day == "" ? Visibility.Collapsed : Visibility.Visible;
     public StoredMessage Source { get; private set; } = message;
+    /// <summary>Who wrote it, shown above the first of several messages from the same person in a group.</summary>
+    public string Sender { get; private set; } = message.Sender is null || (message.Sender == previous?.Sender && message.Time.Date == previous.Time.Date) ? "" : message.Name ?? message.Sender;
+    public Visibility SenderVisibility => Sender == "" ? Visibility.Collapsed : Visibility.Visible;
     public long Id => Source.Id;
     public string Text => Display.Text(Source.Text);
     public HorizontalAlignment Side => Source.IsOutgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left;
@@ -134,10 +140,10 @@ public sealed partial class MessageItem(StoredMessage message, StoredMessage? pr
     public bool Update(MessageItem newer)
     {
         if (newer.Source.Text != Source.Text || newer.Side != Side) return false;
-        var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry;
-        (Source, Info, Day, CanRetry) = (newer.Source, newer.Info, newer.Day, newer.CanRetry);
+        var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry || newer.Sender != Sender;
+        (Source, Info, Day, CanRetry, Sender) = (newer.Source, newer.Info, newer.Day, newer.CanRetry, newer.Sender);
         if (!changed) return true;
-        foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility) }) PropertyChanged?.Invoke(this, new(name));
+        foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility), nameof(Sender), nameof(SenderVisibility) }) PropertyChanged?.Invoke(this, new(name));
         return true;
     }
 

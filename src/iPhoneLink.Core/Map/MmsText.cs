@@ -6,7 +6,7 @@ namespace iPhoneLink.Core.Map;
 public static partial class MmsText
 {
     /// <summary>The same text an iPhone sends instead of a picture or file.</summary>
-    public const string Attachment = "Attachment: 1 Image";
+    public const string Attachment = AttachmentStart + "1 Image", AttachmentStart = "Attachment: ";
 
     public static string Parse(string mime)
     {
@@ -31,10 +31,24 @@ public static partial class MmsText
     /// <summary>When asked to leave attachments out, Android sends a mail header, an empty line and the text, with file names in angle brackets.</summary>
     private static string ParsePlain(string[] lines)
     {
-        var headerEnd = Array.IndexOf(lines, "");
-        if (headerEnd < 0 || !lines[..headerEnd].Any(l => l.StartsWith("From:", StringComparison.OrdinalIgnoreCase)) || !lines[..headerEnd].All(l => HeaderLine().IsMatch(l)))
-            return string.Join("\n", lines).Trim(); // only text after all
-        return string.Join("\n", lines.Skip(headerEnd + 1).Select(l => FileName().IsMatch(l) ? Attachment : l)).Trim();
+        var header = HeaderOf(lines);
+        if (header.Length == 0) return string.Join("\n", lines).Trim(); // only text after all
+        return string.Join("\n", lines.Skip(header.Length + 1).Select(l => FileName().IsMatch(l) ? Attachment : l)).Trim();
+    }
+
+    /// <summary>The lines before the first empty one, or nothing if they are not a mail header.</summary>
+    private static string[] HeaderOf(string[] lines)
+    {
+        var end = Array.IndexOf(lines, "");
+        return end > 0 && lines[..end].Any(l => l.StartsWith("From:", StringComparison.OrdinalIgnoreCase)) && lines[..end].All(l => HeaderLine().IsMatch(l)) ? lines[..end] : [];
+    }
+
+    /// <summary>The addresses in the header: who sent it, who received it, and the other members of a group.</summary>
+    public static IReadOnlyList<string> PeopleOf(string mime)
+    {
+        var header = string.Join("\n", HeaderOf(mime.ReplaceLineEndings("\n").Split('\n')));
+        return [.. AddressLine().Matches(Folding().Replace(header, " ")).SelectMany(line => Address().Matches(line.Groups[1].Value))
+            .Select(a => (a.Groups[1].Success ? a.Groups[1] : a.Groups[0]).Value.Trim()).Where(a => a != "").Distinct()];
     }
 
     private static void AddPart(string[] part, List<string> texts)
@@ -54,6 +68,16 @@ public static partial class MmsText
     /// <summary>"Name: value", or the rest of a long value on a line of its own.</summary>
     [GeneratedRegex(@"^([A-Za-z][A-Za-z0-9-]*:|[ \t])")]
     private static partial Regex HeaderLine();
+
+    [GeneratedRegex(@"\n[ \t]+")]
+    private static partial Regex Folding();
+
+    [GeneratedRegex("^(?:From|To|Cc):(.*)$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex AddressLine();
+
+    /// <summary>An address alone, or a name followed by the address in angle brackets.</summary>
+    [GeneratedRegex("""(?:"[^"]*"|[^"<>,;])*<([^<>]*)>|[^<>,;]+""")]
+    private static partial Regex Address();
 
     [GeneratedRegex("^<[^<>]+>$")]
     private static partial Regex FileName();
