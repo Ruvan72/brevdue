@@ -2,6 +2,7 @@ using iPhoneLink.Data;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.Windows.AppNotifications;
 using Windows.System;
 
 namespace iPhoneLink.App;
@@ -11,20 +12,30 @@ public sealed partial class PhoneCard : UserControl
 {
     private readonly PhoneLinks _links;
 
-    public PhoneCard(PhoneLinks links, PhoneLink link)
+    /// <param name="link">Null for a phone that the app no longer uses.</param>
+    public PhoneCard(PhoneLinks links, Phone phone, PhoneLink? link)
     {
-        (_links, Link) = (links, link);
+        (_links, Phone, Link) = (links, phone, link);
         InitializeComponent();
-        Update();
+        Update(phone);
     }
 
-    public PhoneLink Link { get; }
+    public Phone Phone { get; private set; }
+    public PhoneLink? Link { get; }
 
     public static bool IsReady(PhoneLink link) => link.State == LinkState.Connected && link.Sync.Contacts == ContactsState.Ready;
 
-    public void Update()
+    public void Update(Phone phone)
     {
-        NameText.Text = Link.Name;
+        Phone = phone;
+        NameText.Text = phone.Name;
+        foreach (var part in new UIElement[] { MessagesRow, ContactsRow, StopItem }) Show(part, Link is not null);
+        if (Link is null)
+        {
+            Show(GroupsRow, false);
+            AccessText.Text = phone.InUse ? "Appen leder efter telefonen. Beskederne ligger på pc'en." : "Bruges ikke længere. Beskederne ligger stadig på pc'en.";
+            return;
+        }
         var (state, contacts, iPhone) = (Link.State, Link.Sync.Contacts, Link.Phone.IsIPhone);
         (var mark, MessagesText.Text) = state switch
         {
@@ -58,8 +69,9 @@ public sealed partial class PhoneCard : UserControl
 
     private void Rename_Click(object sender, RoutedEventArgs e)
     {
-        NameBox.Text = Link.Name;
+        NameBox.Text = Phone.Name;
         Show(StopPanel, false);
+        Show(RemovePanel, false);
         Show(RenamePanel, true);
         NameBox.UpdateLayout();
         NameBox.Focus(FocusState.Programmatic);
@@ -78,16 +90,37 @@ public sealed partial class PhoneCard : UserControl
 
     private void SaveName()
     {
-        if (NameBox.Text.Trim() is { Length: > 0 } name) _links.Rename(Link.Id, name);
+        if (NameBox.Text.Trim() is { Length: > 0 } name) _links.Rename(Phone.Id, name);
         Show(RenamePanel, false);
     }
 
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
         Show(RenamePanel, false);
+        Show(RemovePanel, false);
         Show(StopPanel, true);
     }
 
-    private void ConfirmStop_Click(object sender, RoutedEventArgs e) => _links.StopUsing(Link.Id);
+    private void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        RemoveText.Text = $"Alle beskeder, kladder og kontakter fra {Phone.Name} bliver slettet fra denne pc. Det kan ikke fortrydes. Der bliver ikke slettet noget på selve telefonen."
+            + (Phone.IsIPhone ? " Tilføjer du den igen, kan kun de 10 nyeste beskeder hentes." : "");
+        Show(RenamePanel, false);
+        Show(StopPanel, false);
+        Show(RemovePanel, true);
+    }
+
+    private async void ConfirmRemove_Click(object sender, RoutedEventArgs e)
+    {
+        var id = Phone.Id;
+        try { await _links.RemoveAsync(id); }
+        catch (Exception) { return; } // nothing was deleted, and the phone is shown again as no longer in use
+        try { await AppNotificationManager.Default.RemoveByGroupAsync(MainWindow.NotificationGroup(id)); }
+        catch (Exception) { } // notifications are not available
+    }
+
+    private void CancelRemove_Click(object sender, RoutedEventArgs e) => Show(RemovePanel, false);
+
+    private void ConfirmStop_Click(object sender, RoutedEventArgs e) => _links.StopUsing(Phone.Id);
     private void CancelStop_Click(object sender, RoutedEventArgs e) => Show(StopPanel, false);
 }

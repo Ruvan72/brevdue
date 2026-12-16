@@ -20,7 +20,8 @@
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                             <MenuFlyoutItem Text="Omdøb" Click="Rename_Click" />
-                            <MenuFlyoutItem Text="Brug ikke telefonen længere" Click="Stop_Click" />
+                            <MenuFlyoutItem x:Name="StopItem" Text="Stop, men behold beskederne" Click="Stop_Click" />
+                            <MenuFlyoutItem Text="Fjern telefonen helt" Click="Remove_Click" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
@@ -43,11 +44,19 @@
                 </StackPanel>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <StackPanel x:Name="RemovePanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock x:Name="RemoveText" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Slet alt" Click="ConfirmRemove_Click" />
+                    <Button Content="Fortryd" Click="CancelRemove_Click" />
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="MessagesRow" Orientation="Horizontal" Spacing="8">
                 <local:StepMark x:Name="MessagesMark" />
                 <TextBlock x:Name="MessagesText" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <StackPanel x:Name="ContactsRow" Orientation="Horizontal" Spacing="8">
                 <local:StepMark x:Name="ContactsMark" />
                 <TextBlock x:Name="ContactsText" />
             </StackPanel>

@@ -143,7 +143,11 @@ public sealed class MessageStore : IDisposable
             if (known is not null && waiting is not null && known != waiting) TakeOverFirst(known.Id); // seen to be an iPhone only now
             if (known is null)
             {
-                var id = Convert.ToInt32(Scalar("INSERT INTO phones(device, name, iphone, in_use) VALUES($device, $name, $iphone, 1) RETURNING id",
+                var id = Convert.ToInt32(Scalar("""
+                    INSERT INTO phones(id, device, name, iphone, in_use) VALUES(
+                        MAX((SELECT COALESCE(MAX(id), 0) + 1 FROM phones), COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'nextphone'), 1)),
+                        $device, $name, $iphone, 1) RETURNING id
+                    """,
                     ("$device", device), ("$name", name), ("$iphone", isIPhone ? 1 : 0)));
                 // A good guess until the phone's own contacts are known, so numbers are spelled the same way from the start.
                 if (_regions.Count > 0) SetRegion(id, _regions.MinBy(r => r.Key).Value);
@@ -192,6 +196,46 @@ public sealed class MessageStore : IDisposable
         Execute("UPDATE phones SET in_use = 0 WHERE id = $id", ("$id", id));
         Execute("UPDATE messages SET status = 4 WHERE status = 1 AND phone_of(conversation) = $id", ("$id", id));
     }
+
+    /// <summary>
+    /// Deletes a phone and everything that came from it. Its connection must have ended first.
+    /// Its number is never used again, so something old can never lead to another phone.
+    /// </summary>
+    public void RemovePhone(int id)
+    {
+        lock (_lock)
+        {
+            using (var transaction = _db.BeginTransaction())
+            {
+                SetMeta("nextphone", Convert.ToString(Scalar("SELECT MAX((SELECT MAX(id) + 1 FROM phones), COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'nextphone'), 1))"), CultureInfo.InvariantCulture)!);
+                Execute("""
+                    DELETE FROM messages WHERE phone_of(conversation) = $id;
+                    DELETE FROM drafts WHERE phone_of(conversation) = $id;
+                    DELETE FROM pins WHERE phone_of(conversation) = $id;
+                    DELETE FROM contacts WHERE phone = $id;
+                    DELETE FROM groups WHERE phone = $id;
+                    DELETE FROM meta WHERE key LIKE '%:' || $id;
+                    DELETE FROM phones WHERE id = $id;
+                    """, ("$id", id));
+                transaction.Commit();
+            }
+            _regions.TryRemove(id, out _);
+            // Otherwise the deleted text stays in the files until something else is written there.
+            try
+            {
+                Execute("VACUUM");
+                Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+            }
+            catch (SqliteException) { } // needs free space on the disk; everything is deleted from the tables anyway
+            if (id != _first) return;
+            // The copy from before the app could use several phones only has messages from this one.
+            try { File.Delete(Path.Combine(Path.GetDirectoryName(_db.DataSource)!, "messages-backup.db")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>True if the user has removed a phone, so the app must not choose one by itself.</summary>
+    public bool HasRemovedPhone => GetMeta("nextphone") is not null;
 
     public void RenamePhone(int id, string name) => Execute("UPDATE phones SET name = $name WHERE id = $id", ("$name", name), ("$id", id));
 
@@ -360,7 +404,7 @@ public sealed class MessageStore : IDisposable
     {
         var key = KeyFor(phone, address);
         if (text.Length == 0) Execute("DELETE FROM drafts WHERE conversation = $key", ("$key", key));
-        else Execute("INSERT INTO drafts VALUES($key, $address, $text) ON CONFLICT(conversation) DO UPDATE SET text = $text",
+        else Execute("INSERT INTO drafts SELECT $key, $address, $text WHERE EXISTS (SELECT 1 FROM phones WHERE id = phone_of($key)) ON CONFLICT(conversation) DO UPDATE SET text = $text",
             ("$key", key), ("$address", address), ("$text", text));
     }
 

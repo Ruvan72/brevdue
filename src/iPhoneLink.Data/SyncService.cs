@@ -98,7 +98,11 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        finally { gateway.MessagesChanged -= Wake; }
+        finally
+        {
+            gateway.MessagesChanged -= Wake;
+            await _contacts; // nothing may be stored after the phone has been stopped
+        }
     }
 
     private async Task RunSessionAsync(Action connected, CancellationToken ct)

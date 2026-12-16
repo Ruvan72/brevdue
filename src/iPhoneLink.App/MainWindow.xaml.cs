@@ -284,6 +284,13 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
+        if (_address is not null && _store.GetPhones().All(p => p.Id != _store.Resolve(_phone)))
+        {
+            _address = null; // the phone was removed, so the text must not be saved again
+            Header.Visibility = Visibility.Collapsed;
+            CloseConversation();
+            return;
+        }
         if (_address is not null)
         {
             // Learning the country from the contacts can change the key.
@@ -362,7 +369,7 @@ public sealed partial class MainWindow : Window
         {
             _phones = phones.ToDictionary(p => p.Id);
             // The first phone can have been taken over by another. With only one phone there is no choice to show.
-            _filter = phones.Count > 1 ? _store.Resolve(_filter) : 0;
+            _filter = phones.Count > 1 && _phones.ContainsKey(_store.Resolve(_filter)) ? _store.Resolve(_filter) : 0;
             _updatingFilter = true;
             FilterBar.Items.Clear();
             _filterItems.Clear();
@@ -914,10 +921,14 @@ public sealed partial class MainWindow : Window
 
     // ---- Windows notifications ----
 
+    /// <summary>So those from one phone can be removed together.</summary>
+    internal static string NotificationGroup(int phone) => $"phone{phone}";
+
     private void Notify(PhoneLink link, StoredMessage message)
     {
         if (_active && message.Conversation == _key) return; // already on screen
         var builder = new AppNotificationBuilder()
+            .SetGroup(NotificationGroup(link.Id))
             .AddArgument("address", message.Address)
             .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture))
             .AddText(_store.GetTitle(link.Id, message.Address))
@@ -937,6 +948,11 @@ public sealed partial class MainWindow : Window
         // Notifications from before the app could use several phones do not name one; they came from the first.
         var phone = e.Arguments.TryGetValue("phone", out var id) && int.TryParse(id, CultureInfo.InvariantCulture, out var number) ? number : 1;
         phone = _store.Resolve(phone);
+        if (_store.GetPhones().All(p => p.Id != phone))
+        {
+            ShowWindow(); // the phone has been removed
+            return;
+        }
         if (e.Arguments.TryGetValue("action", out var action) && action == "reply")
         {
             if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply))

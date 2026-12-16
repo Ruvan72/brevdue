@@ -82,7 +82,7 @@ A setup guide opens the first time. It checks each step and shows when the phone
    - **iPhone:** tap **(i)** next to the PC, and turn on **Show Notifications** and **Sync Contacts**.
    - **Android:** allow messages and contacts when the phone asks, or in the settings for the PC on the phone's Bluetooth page.
 
-When you stop using a phone, its messages stay on the PC.
+To stop using a phone, open its menu (**...**) in the guide. You can keep its messages on the PC, or remove the phone completely with its messages, drafts and contacts. Nothing is deleted on the phone itself.
 
 If the phone does not appear in the guide, pair it in Windows under **Settings > Bluetooth & devices > Add device**. The guide notices and continues.
 

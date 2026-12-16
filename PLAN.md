@@ -92,6 +92,7 @@
 - [x] Vinduet: mærkat på hver samtale, vis én telefon, valg af telefon ved "Ny besked"
 - [x] Guiden: tilføj, omdøb og stop en telefon
 - [x] Antal ulæste på hver telefons navn
+- [x] Fjern en telefon helt med beskeder, kladder og kontakter, også en, der ikke bruges længere
 - [x] Beskeder fra en lang pause hentes alle (op til 1000), afprøvet mod en simuleret telefon
 
 **Gruppebeskeder**

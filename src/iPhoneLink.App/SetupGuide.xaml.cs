@@ -158,14 +158,15 @@ public sealed partial class SetupGuide : ContentDialog
         CloseButtonText = DoneBar.IsOpen ? "Færdig" : "Luk";
     }
 
-    /// <summary>Keeps the cards that are there, so a name being typed is not lost.</summary>
+    /// <summary>Keeps the cards that are there, so a name being typed is not lost. Phones no longer in use come last, as they can be removed too.</summary>
     private void ShowCards(IReadOnlyList<PhoneLink> links)
     {
-        foreach (var gone in PhonePanel.Children.OfType<PhoneCard>().Where(c => !links.Contains(c.Link)).ToList()) PhonePanel.Children.Remove(gone);
-        foreach (var link in links)
-            if (PhonePanel.Children.OfType<PhoneCard>().FirstOrDefault(c => c.Link == link) is { } card) card.Update();
-            else PhonePanel.Children.Add(new PhoneCard(_links, link));
-        Show(PhonePanel, links.Count > 0);
+        var phones = _links.GetKnown().Select(p => (Phone: p, Link: links.FirstOrDefault(l => l.Id == p.Id))).OrderBy(p => p.Link is null).ToList();
+        foreach (var gone in PhonePanel.Children.OfType<PhoneCard>().Where(c => !phones.Any(p => p.Phone.Id == c.Phone.Id && p.Link == c.Link)).ToList()) PhonePanel.Children.Remove(gone);
+        foreach (var (phone, link) in phones)
+            if (PhonePanel.Children.OfType<PhoneCard>().FirstOrDefault(c => c.Phone.Id == phone.Id) is { } card) card.Update(phone);
+            else PhonePanel.Children.Insert(link is null ? PhonePanel.Children.Count : PhonePanel.Children.OfType<PhoneCard>().Count(c => c.Link is not null), new PhoneCard(_links, phone, link));
+        Show(PhonePanel, phones.Count > 0);
     }
 
     private static void Show(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;

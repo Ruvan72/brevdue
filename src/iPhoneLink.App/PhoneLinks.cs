@@ -39,6 +39,7 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<int, Task> _stopped = [];
+    private volatile int[] _removing = [];
     private volatile PhoneLink[] _all = [];
 
     public IReadOnlyList<PhoneLink> All => _all;
@@ -65,6 +66,7 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
     {
         lock (_lock)
         {
+            if (store.GetPhones().Any(p => p.Device == device.Id && _removing.Contains(p.Id))) return; // can be chosen again in a moment
             var phone = store.UsePhone(device.Id, device.Name, device.IsIPhone);
             if (Find(phone.Id) is { } link) link.Phone = phone;
             else Add(phone);
@@ -85,6 +87,29 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         }
         Changed?.Invoke();
         DataChanged?.Invoke();
+    }
+
+    /// <summary>All phones that the app has messages from, also those it no longer uses.</summary>
+    public IReadOnlyList<Phone> GetKnown() => [.. store.GetPhones().Where(p => !_removing.Contains(p.Id))];
+
+    /// <summary>Deletes everything from the phone on the PC. Nothing is changed on the phone itself.</summary>
+    public async Task RemoveAsync(int phone)
+    {
+        _removing = [.. _removing, phone];
+        try
+        {
+            StopUsing(phone);
+            // Something could still be stored until the connection has ended.
+            if (_stopped.TryGetValue(phone, out var stopped)) await Task.WhenAny(stopped);
+            await Task.Run(() => store.RemovePhone(phone));
+            _stopped.Remove(phone);
+        }
+        finally
+        {
+            _removing = [.. _removing.Where(p => p != phone)];
+            Changed?.Invoke();
+            DataChanged?.Invoke();
+        }
     }
 
     public void Rename(int phone, string name)
@@ -118,7 +143,7 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         {
             var known = store.GetPhones();
             var waiting = known.Any(p => p.Device == "");
-            if (known.Count > 0 && !waiting) break;
+            if ((known.Count > 0 || store.HasRemovedPhone) && !waiting) break;
             try
             {
                 var all = await PhoneConnector.GetPairedAsync();
