@@ -18,6 +18,13 @@
     <ScrollViewer Padding="0,0,16,0" Margin="0,0,-16,0" VerticalScrollBarVisibility="Auto">
     <StackPanel Width="440" Spacing="20">
 
+        <Button x:Name="AddButton" Style="{ThemeResource AccentButtonStyle}" Click="Add_Click" AutomationProperties.Name="Tilføj en telefon mere">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                <TextBlock Text="Tilføj en telefon mere" />
+            </StackPanel>
+        </Button>
+
         <!-- 1: Bluetooth on the PC -->
         <Grid Style="{StaticResource StepGrid}">
             <Grid.ColumnDefinitions>
@@ -41,9 +48,6 @@
             <local:StepMark x:Name="PairMark" />
             <StackPanel Grid.Column="1" Spacing="8">
                 <TextBlock Text="Dine telefoner" Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                <StackPanel x:Name="PhonePanel" Spacing="8" />
-                <HyperlinkButton x:Name="AddButton" Content="Tilføj en telefon mere" Padding="0" Click="Add_Click" />
 
                 <!-- Paired with the PC already, but not used by the app -->
                 <StackPanel x:Name="KnownPanel" Spacing="8">
@@ -93,6 +97,9 @@
                         <Button Content="Nej" Click="CodeNo_Click" />
                     </StackPanel>
                 </StackPanel>
+
+                <!-- Last, so a phone being added is shown near the button that starts it -->
+                <StackPanel x:Name="PhonePanel" Spacing="8" />
             </StackPanel>
         </Grid>
 

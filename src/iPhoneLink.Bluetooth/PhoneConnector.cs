@@ -18,17 +18,35 @@ public static class PhoneConnector
 
     public static async Task<IReadOnlyList<PairedDevice>> GetPairedAsync()
     {
-        var result = new List<PairedDevice>();
-        foreach (var info in await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true)))
+        var all = await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true));
+        var described = await Task.WhenAll(all.Select(info => AskAsync(() => DescribePairedAsync(info))));
+        return [.. described.OfType<PairedDevice>()];
+    }
+
+    private static async Task<PairedDevice?> DescribePairedAsync(DeviceInformation info)
+    {
+        try
         {
-            try
-            {
-                using var device = await BluetoothDevice.FromIdAsync(info.Id);
-                if (device is not null) result.Add(await DescribeAsync(device, info.Name, BluetoothCacheMode.Cached));
-            }
-            catch (System.Runtime.InteropServices.COMException) { } // Windows cannot describe it right now; the others still count
+            using var device = await BluetoothDevice.FromIdAsync(info.Id);
+            return device is null ? null : await DescribeAsync(device, info.Name, BluetoothCacheMode.Cached);
         }
-        return result;
+        catch (System.Runtime.InteropServices.COMException) { return null; } // Windows cannot describe it right now; the others still count
+    }
+
+    /// <summary>Now and then Windows takes about 40 seconds to answer, while the same question asked again is answered at once.</summary>
+    private static async Task<T> AskAsync<T>(Func<Task<T>> ask)
+    {
+        var asked = new List<Task<T>>();
+        for (var i = 0; i < 3; i++)
+        {
+            asked.Add(ask());
+            var answer = Task.WhenAny(asked);
+            if (await Task.WhenAny(answer, Task.Delay(TimeSpan.FromSeconds(2))) == answer) break;
+        }
+        var first = await Task.WhenAny(asked);
+        foreach (var late in asked.Where(a => a != first))
+            _ = late.ContinueWith(t => (t.Result as IDisposable)?.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+        return await first;
     }
 
     public static async Task<bool> IsPairedAsync(string deviceId) =>
@@ -88,5 +106,5 @@ public static class PhoneConnector
         new DuplexStream(socket.InputStream.AsStreamForRead(0), socket.OutputStream.AsStreamForWrite(0), socket);
 
     private static async Task<BluetoothDevice> OpenAsync(string deviceId) =>
-        await BluetoothDevice.FromIdAsync(deviceId) ?? throw new IOException("The Bluetooth device is not available.");
+        await AskAsync(() => BluetoothDevice.FromIdAsync(deviceId).AsTask()) ?? throw new IOException("The Bluetooth device is not available.");
 }

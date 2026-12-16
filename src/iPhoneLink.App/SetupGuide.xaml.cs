@@ -88,10 +88,11 @@ public sealed partial class SetupGuide : ContentDialog
         try
         {
             _radio = await PhonePairing.GetRadioStatusAsync();
+            Update(); // the list of phones can take several seconds while Bluetooth is busy
             var before = _paired;
             var paired = _radio == RadioStatus.On ? (await PhoneConnector.GetPairedAsync()).Where(p => p.IsPhone).ToList() : [];
             if (_closed || _pairing) return;
-            _paired = paired;
+            _paired = _radio == RadioStatus.On ? paired : null; // unknown while Bluetooth is off, so phones do not look new when it is turned on
             // Paired in Windows' settings instead of here, while the user is adding a phone.
             if (_search is not null && before is not null && paired.FirstOrDefault(p => before.All(b => b.Id != p.Id) && !IsUsed(p)) is { } added) Use(added);
             // Do not make the user wait for the next ordinary attempt. Every other check is enough.
@@ -134,7 +135,8 @@ public sealed partial class SetupGuide : ContentDialog
         var adding = on && !_pairing && (_adding || links.Count == 0);
         PairMark.Set(links.Count > 0 ? (ready ? StepState.Done : links.Any(l => l.State is LinkState.AccessMissing or LinkState.PhoneNotFound) ? StepState.Problem : StepState.Working)
             : on ? StepState.Working : StepState.Waiting);
-        Show(AddButton, on && links.Count > 0 && !adding && !_pairing);
+        Show(AddButton, links.Count > 0 && !adding && !_pairing);
+        AddButton.IsEnabled = on;
         Show(SearchPanel, adding);
         Show(CancelPairButton, links.Count > 0);
         var known = (_paired ?? []).Where(p => !IsUsed(p)).ToList();
