@@ -48,10 +48,104 @@ public sealed class MessageStore : IDisposable
     /// <summary>Everything from before the app could use several phones belongs to this one.</summary>
     private const int FirstPhone = 1;
 
+    /// <summary>
+    /// Opens the store, also when Windows does not let the app write to its file. That can be a moment's work by an antivirus program,
+    /// or the file itself, which is then replaced by a copy the app may write to. Nothing is deleted before the copy has been opened.
+    /// </summary>
+    public static MessageStore Open(string path, string password)
+    {
+        // The PC was turned off just as the copy was about to take the file's place.
+        if (!File.Exists(path) && File.Exists(CopyOf(path))) File.Move(CopyOf(path), path);
+        for (var tries = 1; ; tries++)
+            try
+            {
+                var store = new MessageStore(path, password);
+                DeleteLeftovers(path);
+                return store;
+            }
+            catch (SqliteException e) when (IsRefused(e) && tries < 8)
+            {
+                foreach (var file in FilesOf(path).Where(File.Exists)) ClearReadOnly(file);
+                Thread.Sleep(500);
+            }
+            catch (SqliteException e) when (e.SqliteErrorCode == ReadOnly)
+            {
+                try { ReplaceWithCopy(path, password); }
+                catch (Exception)
+                {
+                    if (File.Exists(path)) DeleteLeftovers(path);
+                    throw;
+                }
+                return new(path, password); // what is left of the old file is deleted next time
+            }
+    }
+
+    private static string CopyOf(string path) => path + ".copy";
+    private static string OldOf(string path) => path + ".old";
+
+    private static void DeleteLeftovers(string path)
+    {
+        foreach (var file in FilesOf(CopyOf(path)).Concat(FilesOf(OldOf(path))))
+            try { File.Delete(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private const int Busy = 5, ReadOnly = 8, CannotOpen = 14;
+
+    private static bool IsRefused(SqliteException e) => e.SqliteErrorCode is Busy or ReadOnly or CannotOpen;
+
+    /// <summary>The newest messages can be in the second file. The third is made again by itself.</summary>
+    private static string[] FilesOf(string path) => [path, path + "-wal", path + "-shm"];
+
+    private static void ClearReadOnly(string file)
+    {
+        try { if (File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly)) File.SetAttributes(file, FileAttributes.Normal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void ReplaceWithCopy(string path, string password)
+    {
+        var (copy, old) = (CopyOf(path), OldOf(path));
+        foreach (var file in FilesOf(copy)) File.Delete(file);
+        // Read in full, so a copy of a copied file does not keep its rights.
+        foreach (var suffix in new[] { "", "-wal" })
+            if (File.Exists(path + suffix)) File.WriteAllBytes(copy + suffix, File.ReadAllBytes(path + suffix));
+        new MessageStore(copy, password).Dispose(); // also moves the second file's content into the first
+        if (File.Exists(copy + "-wal")) throw new IOException("The copy is not complete.");
+
+        foreach (var file in FilesOf(old)) File.Delete(file);
+        var moved = new List<string>();
+        try
+        {
+            foreach (var suffix in new[] { "-shm", "-wal", "" })
+                if (File.Exists(path + suffix))
+                {
+                    File.Move(path + suffix, old + suffix);
+                    moved.Add(suffix);
+                }
+            File.Move(copy, path);
+        }
+        catch (Exception)
+        {
+            foreach (var suffix in moved) File.Move(old + suffix, path + suffix);
+            throw;
+        }
+    }
+
     public MessageStore(string path, string password)
     {
         SQLitePCL.Batteries_V2.Init();
         _db = new(new SqliteConnectionStringBuilder { DataSource = path, Password = password, Pooling = false }.ToString());
+        try { Prepare(path); }
+        catch (Exception)
+        {
+            _db.Dispose(); // otherwise the file could not be replaced
+            throw;
+        }
+    }
+
+    private void Prepare(string path)
+    {
         _db.Open();
         _db.CreateFunction("contains_ci", (string? text, string? part) =>
             text is not null && part is not null && text.Contains(part, StringComparison.CurrentCultureIgnoreCase));

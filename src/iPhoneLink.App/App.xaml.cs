@@ -47,7 +47,7 @@ public partial class App : Application
             Directory.CreateDirectory(Folder);
             var updater = new Updater(Folder);
             if (background && updater.InstallAtSignIn()) Environment.Exit(0);
-            var store = demo ? DemoData.CreateStore() : new MessageStore(Path.Combine(Folder, "messages.db"), LoadKey());
+            var store = demo ? DemoData.CreateStore() : MessageStore.Open(Path.Combine(Folder, "messages.db"), LoadKey());
             var links = new PhoneLinks(store, demo);
             _window = new MainWindow(store, links, updater, demo);
             _window.QuitRequested += update =>
@@ -67,7 +67,10 @@ public partial class App : Application
         catch (Exception e)
         {
             LogError(e);
-            MessageBox(0, $"iPhoneLink kunne ikke starte.\n\n{e.Message}", "iPhoneLink", 0x10);
+            var refused = e is UnauthorizedAccessException or IOException or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 8 or 14 };
+            MessageBox(0, refused
+                ? $"iPhoneLink kan ikke skrive i den fil, dine beskeder ligger i. Beskederne er ikke slettet.\n\nGenstart pc'en, og prøv igen. Hjælper det ikke, så tjek, om dit antivirusprogram blokerer iPhoneLink. Filen ligger her:\n{Folder}\n\n{e.Message}"
+                : $"iPhoneLink kunne ikke starte.\n\n{e.Message}", "iPhoneLink", 0x10);
             Environment.Exit(1);
         }
     }
@@ -106,7 +109,7 @@ public partial class App : Application
         try
         {
             if (!Directory.Exists(Folder)) return true;
-            foreach (var file in new[] { "messages.db", "messages.db-wal", "messages.db-shm" }) File.Delete(Path.Combine(Folder, file));
+            foreach (var file in new[] { "messages.db", "messages.db-wal", "messages.db-shm", "messages.db.old", "messages.db.copy" }) File.Delete(Path.Combine(Folder, file));
             Directory.Delete(Folder, recursive: true);
             return true;
         }
@@ -127,7 +130,7 @@ public partial class App : Application
     internal static void LogError(Exception e)
     {
         // Type and location only: exception texts could contain message content.
-        try { File.AppendAllText(Path.Combine(Folder, "errors.log"), $"{DateTime.Now:s} {e.GetType().FullName} 0x{e.HResult:X8}\n{e.StackTrace}\n\n"); }
+        try { File.AppendAllText(Path.Combine(Folder, "errors.log"), $"{DateTime.Now:s} {e.GetType().FullName} 0x{e.HResult:X8}{(e is Microsoft.Data.Sqlite.SqliteException s ? $" SQLite {s.SqliteExtendedErrorCode}" : "")}\n{e.StackTrace}\n\n"); }
         catch (IOException) { }
     }
 
