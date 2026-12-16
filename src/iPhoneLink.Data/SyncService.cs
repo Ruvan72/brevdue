@@ -25,7 +25,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private static readonly TimeSpan WatchAgainAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
     private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}",
-        _ownMeta = $"own:{phone}", _groupsMeta = $"groups:{phone}";
+        _groupsMeta = $"groups:{phone}";
     private readonly GroupNotifications _notifications = new(store, phone);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private Task _contacts = Task.CompletedTask;
@@ -165,7 +165,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             {
                 await Task.Run(() => gateway.WatchNotificationsAsync(() => SetListening(true), n =>
                 {
-                    if (_notifications.Add(n)) DataChanged?.Invoke();
+                    if (!_notifications.Add(n)) return;
+                    store.AddSentFromOtherPhones();
+                    DataChanged?.Invoke();
                 }, ct), ct);
             }
             catch (Exception) { } // out of reach, or another program is using them: tried again in a moment
@@ -257,7 +259,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             if (!firstImport && !info.IsRead && i >= list.Count - MaxNotifications) MessageArrived?.Invoke(stored);
             if (++added % ImportStep == 0) await PauseImportAsync(map, timeout, ct);
         }
-        if (changed) DataChanged?.Invoke();
+        if (!changed) return;
+        store.AddSentFromOtherPhones();
+        DataChanged?.Invoke();
     }
 
     /// <summary>What was written on the phone itself. An iPhone does not share it.</summary>
@@ -302,9 +306,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private string? GroupOf(IReadOnlyList<string> people)
     {
         // Without knowing the phone's own number, a private conversation would look like a group of two.
-        if (people.Count < 3 || store.GetMeta(_ownMeta) is not { Length: > 0 } own) return null;
+        if (people.Count < 3 || store.GetOwnNumbers(phone) is not { Count: > 0 } own) return null;
         var members = people.Where(PhoneAddress.CanReply).DistinctBy(p => store.KeyFor(phone, p))
-            .Where(p => !own.Split(';').Contains(store.KeyFor(phone, p))).ToList();
+            .Where(p => !own.Contains(store.PersonFor(phone, p))).ToList();
         return members.Count > 1 ? GroupAddress.Of(members) : null;
     }
 
@@ -320,13 +324,13 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private void LearnOwnNumbers(IReadOnlyList<MapMessageInfo> inbox)
     {
         static bool IsNumber(string? address) => address is not null && PhoneAddress.CanReply(address) && !GroupAddress.IsGroup(address);
-        var known = (store.GetMeta(_ownMeta) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var known = store.GetOwnNumbers(phone) ?? [];
         var receivers = inbox.Where(m => IsNumber(m.RecipientAddress) && m.RecipientAddress != m.SenderAddress)
-            .GroupBy(m => store.KeyFor(phone, m.RecipientAddress!)).ToList();
+            .GroupBy(m => store.PersonFor(phone, m.RecipientAddress!)).ToList();
         var own = receivers.Where(r => r.Any(m => m.Type.StartsWith("SMS"))).Select(r => r.Key).Union(known).ToList();
         // A phone that has only received MMS and RCS: the one that occurs most, as another member of a group can also be a receiver.
         if (own.Count == 0 && receivers.MaxBy(r => r.Count()) is { } most) own.Add(most.Key);
-        if (own.Count > known.Length) store.SetMeta(_ownMeta, GroupAddress.Of(own));
+        if (own.Count > known.Count) store.SetOwnNumbers(phone, own);
     }
 
     private async Task SendQueueAsync(MapClient map, CancellationToken ct)
@@ -364,7 +368,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         }
     }
 
-    private bool ContactsAreOld() =>
+    private bool ContactsAreOld() => (_isIPhone && store.GetOwnNumbers(phone) is null) ||
         !DateTimeOffset.TryParse(store.GetMeta(_contactsMeta), CultureInfo.InvariantCulture, out var last) || DateTimeOffset.Now - last > TimeSpan.FromHours(12);
 
     private async Task SyncContactsAsync(CancellationToken ct)
@@ -384,7 +388,13 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
                 SetContacts(ContactsState.AccessMissing);
                 return;
             }
-            await Task.Run(() => store.ReplaceContacts(phone, contacts), timeout.Token);
+            await Task.Run(() =>
+            {
+                store.ReplaceContacts(phone, contacts);
+                if (!_isIPhone) return;
+                store.SetOwnNumbers(phone, contacts[0].PhoneNumbers); // the first card is always the phone's own
+                store.AddSentFromOtherPhones();
+            }, timeout.Token);
             store.SetMeta(_contactsMeta, DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
             SetContacts(ContactsState.Ready);
             DataChanged?.Invoke();

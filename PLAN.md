@@ -99,6 +99,7 @@
 - [x] Android: ældre gruppebeskeder flyttes ud af de private tråde, afprøvet med en rigtig telefon
 - [x] iPhone: gruppen findes via notifikationen, og forbindelsen til den oprettes uden hjælp fra brugeren
 - [x] Er appen i tvivl om medlemmerne, kan man ikke skrive, før man har valgt dem
+- [x] Gruppebeskeder skrevet på iPhonen vises, når en anden telefon i appen er med i samme gruppe (den modtager dem). Mangler prøve med de rigtige telefoner
 - [ ] Modtage og sende i en gruppe fra selve appen med begge telefoner
 - [x] Se, hvor modtagerne ser en gruppebesked sendt fra Android: den lander uden for RCS-gruppen, så appen advarer over skrivefeltet
 - [ ] Se, hvad iPhonen skriver ved større grupper og grupper med navn

@@ -28,7 +28,7 @@ These come from what the phones offer over Bluetooth:
 | | iPhone | Android |
 |---|---|---|
 | History | Only the 10 most recent incoming messages. The app keeps its own history from the first time it connects. | Up to 1000 received and 1000 sent messages the first time |
-| Messages written on the phone | Not available | Shown in the conversation |
+| Messages written on the phone | Only in groups that another phone in the app is also in | Shown in the conversation |
 | Messages sent from the PC | The phone chooses the type | Sent as SMS, also in RCS chats |
 | Messages sent from the PC to a group | The phone chooses the type | Sent as MMS, also in RCS groups, where receivers see it outside the group. The app says so above the text field |
 | Recognising group messages | Only from the notification for the message. Without one, for example if the conversation is muted or open on the phone, the message is shown as a private one | Always |

@@ -204,7 +204,7 @@ public sealed class MessageStore : IDisposable
     public static int PhoneOf(string conversation) => int.TryParse(conversation.AsSpan(0, Math.Max(0, conversation.IndexOf(':'))), out var id) ? id : 0;
 
     /// <summary>The person or group, spelled the same way no matter how the address was written.</summary>
-    private string PersonFor(int phone, string address) => PhoneAddress.Normalize(address, _regions.GetValueOrDefault(phone));
+    internal string PersonFor(int phone, string address) => PhoneAddress.Normalize(address, _regions.GetValueOrDefault(phone));
 
     /// <summary>The conversation with an address on a phone.</summary>
     public string KeyFor(int phone, string address)
@@ -588,6 +588,48 @@ public sealed class MessageStore : IDisposable
     public void MoveToGroup(StoredMessage message, string address, string? sender) =>
         Execute("UPDATE messages SET conversation = $key, address = $address, sender = $sender WHERE id = $id",
             ("$key", KeyFor(PhoneOf(message.Conversation), address)), ("$address", address), ("$sender", sender), ("$id", message.Id));
+
+    /// <summary>The phone's own numbers, spelled as in the keys, or null if they have not been looked up yet.</summary>
+    public IReadOnlyList<string>? GetOwnNumbers(int phone) => GetMeta($"numbers:{phone}")?.Split(';', StringSplitOptions.RemoveEmptyEntries);
+
+    public void SetOwnNumbers(int phone, IEnumerable<string> numbers) =>
+        SetMeta($"numbers:{phone}", GroupAddress.Of(numbers.Select(n => PersonFor(phone, n)).Distinct()));
+
+    /// <summary>
+    /// An iPhone does not share what is written on it. But if another phone in the app is in the same group, it receives the message
+    /// from the iPhone's number, so it can also be shown in the iPhone's own conversation. Returns true if something was added.
+    /// </summary>
+    public bool AddSentFromOtherPhones()
+    {
+        lock (_lock)
+        {
+            var added = false;
+            foreach (var iPhone in GetPhones().Where(p => p.IsIPhone && p.InUse))
+            {
+                if (GetOwnNumbers(iPhone.Id) is not { Count: > 0 } own) continue;
+                using var transaction = _db.BeginTransaction();
+                foreach (var message in ReadMessages("""
+                    WHERE status = 0 AND sender IS NOT NULL AND phone_of(conversation) <> $phone
+                      AND NOT EXISTS (SELECT 1 FROM messages copy WHERE copy.dedupe = $phone || ':via' || char(10) || messages.dedupe) ORDER BY time, id
+                    """, ("$phone", iPhone.Id)))
+                {
+                    var receiver = PhoneOf(message.Conversation);
+                    if (!own.Contains(PersonFor(receiver, message.Sender!))) continue;
+                    // Seen from the iPhone, the other phone is a member, and the iPhone itself is not.
+                    var others = GroupAddress.MembersOf(message.Address).Select(m => PersonFor(receiver, m)).Where(m => !own.Contains(m)).ToList();
+                    var groups = (GetOwnNumbers(receiver) ?? []).Select(n => GroupAddress.Of(others.Append(n))).ToList();
+                    // With two SIM cards, only a group that is known already tells which number is the member.
+                    var group = groups.Count == 1 ? groups[0] : groups.FirstOrDefault(g => Scalar("SELECT 1 FROM messages WHERE conversation = $key", ("$key", KeyFor(iPhone.Id, g))) is not null);
+                    if (group is null || others.Count == 0) continue;
+                    var dedupe = (string)Scalar("SELECT dedupe FROM messages WHERE id = $id", ("$id", message.Id))!;
+                    AddSent(iPhone.Id, group, null, message.Text, message.Time, $"{iPhone.Id}:via\n{dedupe}");
+                    added = true;
+                }
+                transaction.Commit();
+            }
+            return added;
+        }
+    }
 
     /// <summary>Received messages from a short time span that are not known to belong to a group.</summary>
     public IReadOnlyList<StoredMessage> GetPrivate(int phone, DateTimeOffset from, DateTimeOffset to)
