@@ -9,15 +9,30 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#DCE0E8" />
+                    <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#DFDFE9" />
+                    <SolidColorBrush x:Key="SidePanelBrush" Color="#D9E9E9F8" />
+                    <SolidColorBrush x:Key="ThreadBrush" Color="#FBFAFC" />
+                    <SolidColorBrush x:Key="DayBrush" Color="#EEEDF2" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#454A54" />
+                    <SolidColorBrush x:Key="SidePanelBrush" Color="#D91C1C28" />
+                    <SolidColorBrush x:Key="ThreadBrush" Color="#26262E" />
+                    <SolidColorBrush x:Key="DayBrush" Color="#363640" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="IncomingBubbleBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="SidePanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ThreadBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="DayBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+            <!-- Only shows its background while the mouse is over it -->
+            <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

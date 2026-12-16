@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.RegularExpressions;
 using iPhoneLink.Data;
@@ -19,6 +20,11 @@ public static partial class Display
         : time.Date > DateTime.Today.AddDays(-7) && time.Date < DateTime.Today ? time.ToString("ddd HH:mm", Danish)
         : time.ToString("d. MMM yyyy HH:mm", Danish);
 
+    public static string Day(DateTimeOffset time) =>
+        time.Date == DateTime.Today ? "I dag"
+        : time.Date == DateTime.Today.AddDays(-1) ? "I går"
+        : time.ToString(time.Year == DateTime.Today.Year ? "dddd d. MMMM" : "d. MMMM yyyy", Danish);
+
     private static readonly System.Globalization.CultureInfo Danish = new("da-DK");
 
     [GeneratedRegex(@"^Attachment: \d+ \w+$")]
@@ -26,33 +32,53 @@ public static partial class Display
 }
 
 /// <summary>One row in the left panel.</summary>
-public sealed class ConversationItem
+public sealed partial class ConversationItem : INotifyPropertyChanged
 {
     private static readonly Dictionary<string, (byte[] Data, BitmapImage Image)> Photos = [];
 
     public ConversationItem(Conversation c)
     {
         Source = c;
-        if (c.Photo is null) return;
-        if (!Photos.TryGetValue(c.Key, out var cached) || !cached.Data.AsSpan().SequenceEqual(c.Photo))
-            Photos[c.Key] = cached = (c.Photo, Load(c.Photo));
-        Photo = cached.Image;
+        Photo = PhotoOf(c.Key, c.Photo);
+    }
+
+    public static ImageSource? PhotoOf(string key, byte[]? data)
+    {
+        if (data is null) return null;
+        if (!Photos.TryGetValue(key, out var cached) || !cached.Data.AsSpan().SequenceEqual(data))
+            Photos[key] = cached = (data, Load(data));
+        return cached.Image;
     }
 
     public Conversation Source { get; }
     public string Key => Source.Key;
     public string Title => Source.Title;
     /// <summary>Initials make no sense for a bare number.</summary>
-    public string InitialsName => Source.Title.Any(char.IsLetter) ? Source.Title : "";
+    public static string InitialsOf(string title) => title.Any(char.IsLetter) ? title : "";
+    public string InitialsName => InitialsOf(Source.Title);
     public ImageSource? Photo { get; }
     public string Time => Source.Time is { } t ? Display.Time(t) : "";
     public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : Display.Text(Source.LastText)).ReplaceLineEndings(" ");
-    public string PinText => Source.Pinned ? "Frigør fra toppen" : "Fastgør øverst";
-    public string PinGlyph => Source.Pinned ? "\uE77A" : "\uE718";
+    public static string PinTextOf(bool pinned) => pinned ? "Frigør fra toppen" : "Fastgør øverst";
+    public static string PinGlyphOf(bool pinned) => pinned ? "\uE77A" : "\uE718";
+    public string PinText => PinTextOf(Source.Pinned);
+    public string PinGlyph => PinGlyphOf(Source.Pinned);
     public int Unread => Source.Unread;
     public Visibility UnreadVisibility => Source.Unread > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Windows.UI.Text.FontWeight TitleWeight =>
-        Source.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+        Source.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold
+        : _selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+    private bool _selected;
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>The open conversation has a stronger title.</summary>
+    public void SetSelected(bool selected)
+    {
+        if (_selected == selected) return;
+        _selected = selected;
+        PropertyChanged?.Invoke(this, new(nameof(TitleWeight)));
+    }
     public string AccessibleName => $"{Title}{(Source.Pinned ? ", fastgjort" : "")}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
 
     public bool SameAs(ConversationItem other) =>
@@ -60,7 +86,7 @@ public sealed class ConversationItem
 
     private static BitmapImage Load(byte[] data)
     {
-        var image = new BitmapImage { DecodePixelWidth = 96 };
+        var image = new BitmapImage { DecodePixelWidth = 160 };
         _ = SetAsync();
         return image;
 
@@ -78,9 +104,11 @@ public sealed class ConversationItem
     }
 }
 
-/// <summary>One bubble in the thread.</summary>
-public sealed class MessageItem(StoredMessage message)
+/// <summary>One bubble in the thread. The first one of a day also shows which day it is.</summary>
+public sealed class MessageItem(StoredMessage message, StoredMessage? previous)
 {
+    public string Day { get; } = message.Time.Date == previous?.Time.Date ? "" : Display.Day(message.Time);
+    public Visibility DayVisibility => Day == "" ? Visibility.Collapsed : Visibility.Visible;
     public StoredMessage Source { get; } = message;
     public long Id => Source.Id;
     public string Text => Display.Text(Source.Text);

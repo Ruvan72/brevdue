@@ -111,11 +111,17 @@ public sealed class MessageStore : IDisposable
         Execute("UPDATE messages SET status = 1, time = $t WHERE id = $id AND status IN (4, 5)",
             ("$t", DateTimeOffset.Now.ToUnixTimeMilliseconds()), ("$id", id));
 
-    public IReadOnlyList<StoredMessage> GetMessages(string conversation)
+    /// <summary>The newest messages, going further back if the search text occurs in older ones.</summary>
+    public IReadOnlyList<StoredMessage> GetMessages(string conversation, string search = "")
     {
         lock (_lock)
         {
-            var list = ReadMessages("WHERE conversation = $key ORDER BY time DESC, id DESC LIMIT 1000", ("$key", conversation));
+            var count = search == "" ? 0 : Convert.ToInt32(Scalar("""
+                SELECT COUNT(*) FROM messages WHERE conversation = $key AND time >=
+                    (SELECT MIN(time) FROM messages WHERE conversation = $key AND contains_ci(text, $search))
+                """, ("$key", conversation), ("$search", search)));
+            var list = ReadMessages("WHERE conversation = $key ORDER BY time DESC, id DESC LIMIT $max",
+                ("$key", conversation), ("$max", Math.Max(count + 20, 1000))); // with a little of what came before the oldest hit
             list.Reverse();
             return list;
         }
@@ -272,6 +278,9 @@ public sealed class MessageStore : IDisposable
             ?? Scalar("SELECT name FROM messages WHERE conversation = $key AND name <> '' LIMIT 1", ("$key", key)) as string
             ?? address;
     }
+
+    public byte[]? GetPhoto(string conversation) =>
+        Scalar("SELECT photo FROM contacts WHERE key = $key AND photo IS NOT NULL LIMIT 1", ("$key", conversation)) as byte[];
 
     public string? GetMeta(string key) => Scalar("SELECT value FROM meta WHERE key = $key", ("$key", key)) as string;
 

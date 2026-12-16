@@ -51,6 +51,8 @@
 - [x] Nederst til højre: skriv og send, med status på hver besked
 - [x] Øverst: "Ny besked" med søgning i kontakter eller frit nummer
 - [x] Søgning i samtaler og beskeder
+- [x] Hits markeres i samtalen, og man kan hoppe til forrige og næste hit
+- [x] Nyt udseende: egen titellinje, billede øverst i samtalen, dato mellem dagene og menu med "..."
 - [x] Forbindelsesstatus og hjælp, når Phone Link blokerer
 - [x] Modtagne bobler med tydeligere farve (den blå beholdes)
 - [x] Valgt person til venstre med tydeligere baggrund

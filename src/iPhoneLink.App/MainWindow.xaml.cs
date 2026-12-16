@@ -10,10 +10,13 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace iPhoneLink.App;
@@ -40,6 +43,10 @@ public sealed partial class MainWindow : Window
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
+    private List<SearchHit> _hits = []; // of the search text in the open conversation
+    private int _hit; // the one the user has come to
+    private (string? Conversation, string Text) _searched;
+
     private LinkState _state;
 
     public event Action? QuitRequested;
@@ -52,6 +59,12 @@ public sealed partial class MainWindow : Window
         MessageList.ItemsSource = _messages;
 
         AppWindow.SetIcon(_iconFile);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        // The window's own buttons must be readable on the app's background.
+        void ShowTheme() => AppWindow.TitleBar.PreferredTheme = Root.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        Root.ActualThemeChanged += (_, _) => ShowTheme();
+        ShowTheme();
         _placement = WindowPlacement.Parse(_store.GetMeta("window"));
         if (_placement?.Apply(AppWindow) == true) _maximizeWhenShown = _placement.Maximized;
         else
@@ -176,13 +189,8 @@ public sealed partial class MainWindow : Window
 
     private void ApplyPanel()
     {
-        var compact = SidePanel.Current.IsCompact;
         SideColumn.Width = new(SidePanel.Current.Width);
-        // Too narrow for both buttons side by side.
-        Grid.SetColumnSpan(ToggleButton, compact ? 2 : 1);
-        Grid.SetRow(NewButton, compact ? 1 : 0);
-        Grid.SetColumn(NewButton, compact ? 0 : 1);
-        Grid.SetColumnSpan(NewButton, compact ? 2 : 1);
+        ToggleButton.HorizontalAlignment = SidePanel.Current.IsCompact ? HorizontalAlignment.Center : HorizontalAlignment.Right;
     }
 
     private void SavePanel()
@@ -268,19 +276,27 @@ public sealed partial class MainWindow : Window
             _key = _store.KeyFor(_address);
             if (_active && _store.MarkRead(_key)) _sync.Wake();
             HeaderTitle.Text = _store.GetTitle(_address);
+            HeaderPicture.DisplayName = ConversationItem.InitialsOf(HeaderTitle.Text);
+            HeaderPicture.ProfilePicture = ConversationItem.PhotoOf(_key, _store.GetPhoto(_key));
         }
 
         var items = _store.GetConversations(SearchBox.Text).Select(c => new ConversationItem(c)).ToList();
         _updatingList = true;
         Merge(_conversations, items, (a, b) => a.Key == b.Key, (a, b) => a.SameAs(b));
         ConversationList.SelectedItem = _conversations.FirstOrDefault(c => c.Key == _key);
+        foreach (var person in _conversations) person.SetSelected(person.Key == _key);
         _updatingList = false;
         if (_store.CountUnread() != _unread) ShowUnread();
 
-        var messages = _key is null ? [] : _store.GetMessages(_key).Select(m => new MessageItem(m)).ToList();
+        var search = SearchBox.Text.Trim();
+        var stored = _key is null ? [] : _store.GetMessages(_key, search);
+        var messages = stored.Select((m, i) => new MessageItem(m, i > 0 ? stored[i - 1] : null)).ToList();
         var lastId = _messages.LastOrDefault()?.Id;
-        Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Source == b.Source && a.Info == b.Info);
-        if (_messages.Count > 0 && _messages[^1].Id != lastId) MessageList.ScrollIntoView(_messages[^1]);
+        Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Source == b.Source && a.Info == b.Info && a.Day == b.Day);
+        // A new message from the other person must not move the user away from the hit they are looking at.
+        if (_messages.Count > 0 && _messages[^1].Id != lastId && (_hits.Count == 0 || _messages[^1].Source.IsOutgoing))
+            MessageList.ScrollIntoView(_messages[^1]);
+        FindHits(search);
         EmptyText.Visibility = _address is null && RecipientBox.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -302,13 +318,82 @@ public sealed partial class MainWindow : Window
         while (target.Count > source.Count) target.RemoveAt(target.Count - 1);
     }
 
-    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Refresh();
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => Refresh();
 
     private void ConversationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_updatingList && ConversationList.SelectedItem is ConversationItem item && item.Key != _key)
             OpenConversation(item.Source.Address);
     }
+
+    // ---- Search hits in the conversation ----
+
+    private void FindHits(string search)
+    {
+        var current = _hits.ElementAtOrDefault(_hit);
+        var isNew = _searched != (_key, search);
+        _searched = (_key, search);
+        _hits = MessageSearch.Find(_messages, search);
+        _hit = isNew || current is null ? -1 : _hits.IndexOf(current);
+        if (_hit < 0) _hit = Math.Max(0, _hits.Count - 1); // start with the newest, where the conversation is open
+        ShowHits();
+        if (isNew) ScrollToHit();
+    }
+
+    private void PreviousHit_Click(object sender, RoutedEventArgs e) => GoToHit(_hit - 1);
+    private void NextHit_Click(object sender, RoutedEventArgs e) => GoToHit(_hit + 1);
+
+    private void GoToHit(int hit)
+    {
+        if (_hits.Count == 0) return;
+        _hit = (hit + _hits.Count) % _hits.Count; // starts over at either end
+        ShowHits();
+        ScrollToHit();
+    }
+
+    private void ShowHits()
+    {
+        HitBar.Visibility = _hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HitText.Text = _hits.Count > 0 ? $"{_hit + 1} af {_hits.Count}" : "";
+        // Messages outside the screen are marked when they are scrolled into view.
+        foreach (var row in MessageList.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+            if (MessageList.ItemFromContainer(row) is MessageItem message) MarkHits(row, message);
+    }
+
+    private void ScrollToHit()
+    {
+        if (_hits.ElementAtOrDefault(_hit) is not { } hit) return;
+        var message = _messages.First(m => m.Id == hit.MessageId);
+        MessageList.ScrollIntoView(message);
+        MessageList.UpdateLayout(); // creates the row, if it was far away
+        if (MessageList.ContainerFromItem(message) is not ListViewItem row || TextOf(row) is not { } text) return;
+        // A message can be taller than the window, so go to the line with the hit.
+        var options = new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.5 };
+        if (text.ContentStart.GetPositionAtOffset(hit.Start, LogicalDirection.Forward) is { } position)
+            options.TargetRect = position.GetCharacterRect(LogicalDirection.Forward);
+        text.StartBringIntoView(options);
+    }
+
+    private void MessageList_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (!args.InRecycleQueue && args.Item is MessageItem message) MarkHits(args.ItemContainer, message);
+    }
+
+    private void MarkHits(SelectorItem row, MessageItem message)
+    {
+        if (TextOf(row) is not { } text) return;
+        text.TextHighlighters.Clear();
+        var current = _hits.ElementAtOrDefault(_hit);
+        foreach (var hit in _hits.Where(h => h.MessageId == message.Id))
+            text.TextHighlighters.Add(new TextHighlighter
+            {
+                Background = new SolidColorBrush(hit == current ? Colors.Orange : Colors.Yellow),
+                Foreground = new SolidColorBrush(Colors.Black),
+                Ranges = { new TextRange(hit.Start, hit.Length) }
+            });
+    }
+
+    private static TextBlock? TextOf(SelectorItem row) => (row.ContentTemplateRoot as FrameworkElement)?.FindName("MessageText") as TextBlock;
 
     // ---- Pinned people ----
 
@@ -330,13 +415,13 @@ public sealed partial class MainWindow : Window
 
     private void Pin_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: Conversation person }) TogglePin(person);
+        if (sender is FrameworkElement { Tag: Conversation person }) TogglePin(person.Address, person.Pinned);
     }
 
-    private void TogglePin(Conversation person)
+    private void TogglePin(string address, bool pinned)
     {
         HidePin(); // the row is about to move away from the mouse
-        _store.SetPinned(person.Address, !person.Pinned);
+        _store.SetPinned(address, !pinned);
         Refresh();
     }
 
@@ -348,10 +433,30 @@ public sealed partial class MainWindow : Window
         if (element is not ListViewItem row || ConversationList.ItemFromContainer(row) is not ConversationItem item) return;
         e.Handled = true;
         var entry = new MenuFlyoutItem { Text = item.PinText, Icon = new FontIcon { Glyph = item.PinGlyph } };
-        entry.Click += (_, _) => TogglePin(item.Source);
+        entry.Click += (_, _) => TogglePin(item.Source.Address, item.Source.Pinned);
         var menu = new MenuFlyout { Items = { entry } };
         if (e.TryGetPosition(row, out var position)) menu.ShowAt(row, position);
         else menu.ShowAt(row); // opened from the keyboard
+    }
+
+    // ---- Menu of the open conversation ----
+
+    private void HeaderMenu_Opening(object sender, object e)
+    {
+        var pinned = _key is not null && _store.IsPinned(_key);
+        (HeaderPin.Text, HeaderPinIcon.Glyph) = (ConversationItem.PinTextOf(pinned), ConversationItem.PinGlyphOf(pinned));
+    }
+
+    private void HeaderPin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_address is not null && _key is not null) TogglePin(_address, _store.IsPinned(_key));
+    }
+
+    private void CopyAddress_Click(object sender, RoutedEventArgs e)
+    {
+        var data = new DataPackage();
+        data.SetText(HeaderAddress.Text);
+        Clipboard.SetContent(data);
     }
 
     // ---- Conversation and drafts ----
@@ -362,6 +467,7 @@ public sealed partial class MainWindow : Window
         _address = address;
         _key = _store.KeyFor(address);
         _messages.Clear();
+        (_hits, _searched) = ([], default);
         Composer.Text = _store.GetDraft(_key);
         Composer.Select(Composer.Text.Length, 0);
         HeaderAddress.Text = address;
@@ -376,6 +482,7 @@ public sealed partial class MainWindow : Window
     {
         SaveDraft();
         (_address, _key) = (null, null);
+        _hits = [];
         Composer.Text = "";
         UpdateComposer();
         HeaderTitle.Text = HeaderAddress.Text = "";
@@ -552,6 +659,7 @@ public sealed partial class MainWindow : Window
                 await loaded.Task;
             }
             dialog.XamlRoot = Root.XamlRoot;
+            dialog.Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"]; // not found by itself
             await dialog.ShowAsync();
         }
         finally { _dialogOpen = false; }
