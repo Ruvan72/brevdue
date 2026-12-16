@@ -124,7 +124,7 @@ public partial class App : Application
         return Convert.ToHexString(key);
     }
 
-    private static void LogError(Exception e)
+    internal static void LogError(Exception e)
     {
         // Type and location only: exception texts could contain message content.
         try { File.AppendAllText(Path.Combine(Folder, "errors.log"), $"{DateTime.Now:s} {e.GetType().FullName} 0x{e.HResult:X8}\n{e.StackTrace}\n\n"); }

@@ -18,7 +18,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 - **Reconnects by itself** when the phone is back in range.
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
 - **Read status both ways.** Reading a message on one device marks it as read on the other.
-- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages.
+- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages. If Windows does not accept the notifications, for example because the app runs as administrator, simple ones without a reply field are used. Try them under **Om iPhoneLink**.
 - **Updates itself.** New versions are fetched in the background and installed when you close the app, or at once with **Genstart nu**. You can also look for one under **Om iPhoneLink**.
 - **Search** in conversations and messages. Hits are highlighted, and you can jump to the previous or next one (Shift+F3 and F3).
 

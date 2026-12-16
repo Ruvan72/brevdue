@@ -33,6 +33,9 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<ConversationItem> _conversations = [];
     private readonly ObservableCollection<MessageItem> _messages = [];
     private readonly TaskbarIcon _tray;
+    private bool _canNotify; // false until Windows has accepted the app's own notifications
+    private string? _notifyError;
+    private Action? _simpleClicked;
     private readonly TaskbarButton _taskbarButton;
     private readonly string _iconFile = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
     private System.Drawing.Icon? _trayIcon;
@@ -134,17 +137,17 @@ public sealed partial class MainWindow : Window
         _taskbarButton.Created += () => DispatcherQueue.TryEnqueue(ShowUnread);
         ShowUnread();
         CreateTrayIcon();
+        _tray.TrayIcon.MessageWindow.MouseEventReceived += (_, e) =>
+        {
+            if (e.MouseEvent == H.NotifyIcon.Core.MouseEvent.BalloonToolTipClicked) DispatcherQueue.TryEnqueue(() => _simpleClicked?.Invoke());
+        };
 
         // Sync events arrive on background threads. None of them change the text in the composer.
         _links.DataChanged += QueueRefresh;
         _links.Changed += () => DispatcherQueue.TryEnqueue(ShowState);
         _updater.Ready += () => DispatcherQueue.TryEnqueue(ShowUpdate);
         _links.MessageArrived += (link, message) => DispatcherQueue.TryEnqueue(() => Notify(link, message));
-        if (!demo)
-        {
-            AppNotificationManager.Default.NotificationInvoked += (_, e) => DispatcherQueue.TryEnqueue(() => OnNotification(e));
-            AppNotificationManager.Default.Register();
-        }
+        if (!demo) RegisterNotifications();
 
         Root.Loaded += (_, _) => OfferSetup();
         ShowState();
@@ -161,6 +164,31 @@ public sealed partial class MainWindow : Window
             // Efficiency mode would give the whole app the lowest priority, also while the window is open.
             try { _tray.ForceCreate(enablesEfficiencyMode: false); return; }
             catch (InvalidOperationException) { await Task.Delay(TimeSpan.FromSeconds(3)); }
+        }
+    }
+
+    /// <summary>Windows can refuse for a while, for example right after the user has signed in. Messages work without notifications, so it keeps trying.</summary>
+    private async void RegisterNotifications()
+    {
+        var listening = false;
+        for (var tries = 1; !_quitting; tries++)
+        {
+            try
+            {
+                if (!AppNotificationManager.IsSupported()) return; // started as administrator: Windows would drop them without saying so
+                var manager = AppNotificationManager.Default;
+                if (!listening) manager.NotificationInvoked += (_, e) => DispatcherQueue.TryEnqueue(() => OnNotification(e)); // must come before Register
+                listening = true;
+                manager.Register();
+                (_canNotify, _notifyError) = (true, null);
+                return;
+            }
+            catch (Exception e)
+            {
+                _notifyError = $"0x{e.HResult:X8}";
+                if (tries == 1) App.LogError(e);
+                await Task.Delay(TimeSpan.FromSeconds(tries < 10 ? 3 : 60));
+            }
         }
     }
 
@@ -865,10 +893,32 @@ public sealed partial class MainWindow : Window
             };
             check.IsEnabled = true;
         };
+        var tryOut = new Button { Content = "Prøv notifikationer" };
+        var tried = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(tried, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var change = new Button { Visibility = Visibility.Collapsed };
+        void TryOut()
+        {
+            ShowNotification(new AppNotificationBuilder().AddText("iPhoneLink").AddText("Sådan ser en ny besked ud."), "iPhoneLink", "Sådan ser en ny besked ud.", ShowWindow);
+            var off = _canNotify && AppNotificationManager.Default.Setting != AppNotificationSetting.Enabled;
+            tried.Text = off ? "Notifikationer er slået fra for iPhoneLink i Windows' indstillinger under System > Notifikationer."
+                : !UsesSimpleNotifications && _notifyError is null ? "Der kommer en notifikation nu. Ser du den ikke, så prøv de enkle i stedet. De har ikke et svarfelt."
+                : $"Der kommer en enkel notifikation nu, uden svarfelt.{(_canNotify ? "" : " Windows tillader ikke de almindelige lige nu.")}{(_notifyError is null ? "" : $" Fejlkode {_notifyError}.")}"
+                    + " Ser du den ikke, så tjek, at notifikationer er slået til i Windows, og at Forstyr ikke eller Fokushjælp er slået fra.";
+            change.Content = UsesSimpleNotifications ? "Brug de almindelige" : "Brug de enkle";
+            tried.Visibility = Visibility.Visible;
+            change.Visibility = _canNotify && !off ? Visibility.Visible : Visibility.Collapsed;
+        }
+        tryOut.Click += (_, _) => TryOut();
+        change.Click += (_, _) =>
+        {
+            _store.SetMeta("simplenotifications", UsesSimpleNotifications ? "0" : "1");
+            TryOut();
+        };
         ShowDialog(new ContentDialog
         {
             Title = "iPhoneLink",
-            Content = new StackPanel { Spacing = 12, Children = { text, check, outcome } },
+            Content = new StackPanel { Spacing = 12, Children = { text, check, outcome, tryOut, tried, change } },
             CloseButtonText = "Luk",
             DefaultButton = ContentDialogButton.Close
         });
@@ -927,19 +977,51 @@ public sealed partial class MainWindow : Window
     private void Notify(PhoneLink link, StoredMessage message)
     {
         if (_active && message.Conversation == _key) return; // already on screen
+        var title = _store.GetTitle(link.Id, message.Address);
+        var text = (message.Sender is null ? "" : _store.GetSenderName(message) + ": ") + Display.Text(message.Text);
         var builder = new AppNotificationBuilder()
             .SetGroup(NotificationGroup(link.Id))
             .AddArgument("address", message.Address)
             .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture))
-            .AddText(_store.GetTitle(link.Id, message.Address))
-            .AddText((message.Sender is null ? "" : _store.GetSenderName(message) + ": ") + Display.Text(message.Text));
+            .AddText(title)
+            .AddText(text);
         if (PhoneLabel(link.Id) is { } label) builder.SetAttributionText(label.Name);
         if (PhoneAddress.CanReply(message.Address))
             builder.AddTextBox("reply", "Skriv et svar", "")
                 .AddButton(new AppNotificationButton("Send").AddArgument("address", message.Address)
                     .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture)).AddArgument("action", "reply").SetInputId("reply"));
-        try { AppNotificationManager.Default.Show(builder.BuildNotification()); }
-        catch (Exception) { } // notifications may be switched off; the message is still in the list
+        ShowNotification(builder, title, text, () => OpenFromNotification(link.Id, message.Address));
+    }
+
+    private bool UsesSimpleNotifications => !_canNotify || _store.GetMeta("simplenotifications") == "1";
+
+    /// <summary>Uses the tray icon's simple notifications, without a reply field, when Windows does not accept the others.</summary>
+    private void ShowNotification(AppNotificationBuilder builder, string title, string text, Action clicked)
+    {
+        if (!UsesSimpleNotifications)
+            try
+            {
+                AppNotificationManager.Default.Show(builder.BuildNotification());
+                return;
+            }
+            catch (Exception e)
+            {
+                if (_notifyError is null) App.LogError(e);
+                _notifyError = $"0x{e.HResult:X8}";
+            }
+        _simpleClicked = clicked;
+        const int titleLimit = 63, textLimit = 255; // set by Windows
+        try { _tray.ShowNotification(Shorten(title, titleLimit), Shorten(text, textLimit)); }
+        catch (Exception) { } // the taskbar is restarting; the message is still in the list
+    }
+
+    private static string Shorten(string text, int limit) => text.Length > limit ? text[..(limit - 1)] + "…" : text;
+
+    private void OpenFromNotification(int phone, string address)
+    {
+        ShowWindow();
+        phone = _store.Resolve(phone);
+        if (_store.GetPhones().Any(p => p.Id == phone)) OpenConversation(phone, address); // otherwise the phone has been removed
     }
 
     private void OnNotification(AppNotificationActivatedEventArgs e)
@@ -978,8 +1060,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        ShowWindow();
-        OpenConversation(phone, address);
+        OpenFromNotification(phone, address);
     }
 
     private double GetScale() => GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;

@@ -70,6 +70,7 @@
 
 **Windows**
 - [x] Notifikation med svarfelt
+- [x] Enkle notifikationer, når Windows ikke tillader de almindelige, og en knap til at prøve dem
 - [x] Bakkeikon, så appen kører videre, når vinduet lukkes
 - [x] Antal ulæste i en rød boble på bakkeikonet og på proceslinjen
 - [x] Guide til opsætning, kan åbnes igen nederst til venstre

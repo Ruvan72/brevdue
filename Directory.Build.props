@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Shown in the app under "Om iPhoneLink". -->
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
     <Product>iPhoneLink</Product>
     <Authors>Ruvan Fernando, Claude (Anthropic)</Authors>
     <Nullable>enable</Nullable>
