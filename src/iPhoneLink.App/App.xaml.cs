@@ -45,19 +45,24 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Folder);
+            var updater = new Updater(Folder);
+            if (background && updater.InstallAtSignIn()) Environment.Exit(0);
             var store = demo ? DemoData.CreateStore() : new MessageStore(Path.Combine(Folder, "messages.db"), LoadKey());
             var links = new PhoneLinks(store, demo);
-            _window = new MainWindow(store, links, demo);
-            _window.QuitRequested += () =>
+            _window = new MainWindow(store, links, updater, demo);
+            _window.QuitRequested += update =>
             {
                 links.Dispose();
+                updater.Dispose();
+                if (update is not UpdateAtExit.No) updater.Install(update is UpdateAtExit.AndRestart ? "" : null);
                 Environment.Exit(0);
             };
             links.Start();
             if (!background) _window.ShowWindow();
             if (demo) return;
+            updater.Start();
             ThreadPool.RegisterWaitForSingleObject(_showSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.ShowWindow), null, -1, false);
-            ThreadPool.RegisterWaitForSingleObject(_quitSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(_window.Quit), null, -1, true);
+            ThreadPool.RegisterWaitForSingleObject(_quitSignal!, (_, _) => _window.DispatcherQueue.TryEnqueue(() => _window.Quit(UpdateAtExit.No)), null, -1, true);
         }
         catch (Exception e)
         {

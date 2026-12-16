@@ -19,6 +19,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
 - **Read status both ways.** Reading a message on one device marks it as read on the other.
 - **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages.
+- **Updates itself.** New versions are fetched in the background and installed when you close the app, or at once with **Genstart nu**. You can also look for one under **Om iPhoneLink**.
 - **Search** in conversations and messages. Hits are highlighted, and you can jump to the previous or next one (Shift+F3 and F3).
 
 ## Limitations
@@ -101,7 +102,9 @@ Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it run
 
 ## Privacy
 
-Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key. The app talks to the phone directly over Bluetooth and sends nothing to a server.
+Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key. The app talks to the phone directly over Bluetooth and sends your data to no server.
+
+Once a day, the installed app asks GitHub whether there is a new version. It only sends what any web request does, such as your IP address. It does not do this on a metered connection.
 
 ## Authors
 
@@ -114,6 +117,15 @@ dotnet build
 ```
 
 The version number is set in `Directory.Build.props`. The app shows it, with the commit it was built from, under **Om iPhoneLink**: the info button at the bottom left, or the tray icon's menu.
+
+### Publish a new version
+
+1. Raise `<Version>` in `Directory.Build.props`, and commit.
+2. Run `.\installer\release.ps1 -Notes "What is new"`.
+
+The script builds the setup program, signs it and publishes it in the public repository [windows-phone-connect-releases](https://github.com/Ruvan72/windows-phone-connect-releases), which holds no source code. Installed copies fetch it within a day.
+
+The app only installs versions signed with the private key in `%USERPROFILE%\.iphonelink\update-key.txt`. Keep a copy of that file in a safe place, and never share it. Without it, installed copies can never be updated again.
 
 Close iPhoneLink before building, because a running app locks its own files.
 

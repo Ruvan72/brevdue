@@ -29,11 +29,18 @@
             <TextBlock Text="iPhoneLink" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
         </StackPanel>
 
-        <InfoBar x:Name="HelpBar" Grid.Row="1" Grid.ColumnSpan="2" IsClosable="False" Margin="12,4,12,8" CloseButtonClick="HelpBar_CloseButtonClick">
-            <InfoBar.ActionButton>
-                <Button x:Name="HelpButton" Click="HelpButton_Click" />
-            </InfoBar.ActionButton>
-        </InfoBar>
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+            <InfoBar x:Name="UpdateBar" Margin="12,4,12,8" Severity="Informational" Message="Den installeres, når du afslutter appen. Dine beskeder og kladder bliver, hvor de er.">
+                <InfoBar.ActionButton>
+                    <Button Content="Genstart nu" Click="Update_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar x:Name="HelpBar" Margin="12,4,12,8" IsClosable="False" CloseButtonClick="HelpBar_CloseButtonClick">
+                <InfoBar.ActionButton>
+                    <Button x:Name="HelpButton" Click="HelpButton_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
 
         <!-- Left: people -->
         <Grid Grid.Row="2" RowSpacing="12" Padding="12,8,12,8">

@@ -22,10 +22,14 @@ using Windows.System;
 
 namespace iPhoneLink.App;
 
+/// <summary>The uninstaller also asks the app to quit, and then nothing must be installed.</summary>
+public enum UpdateAtExit { No, Yes, AndRestart }
+
 public sealed partial class MainWindow : Window
 {
     private readonly MessageStore _store;
     private readonly PhoneLinks _links;
+    private readonly Updater _updater;
     private readonly ObservableCollection<ConversationItem> _conversations = [];
     private readonly ObservableCollection<MessageItem> _messages = [];
     private readonly TaskbarIcon _tray;
@@ -53,11 +57,11 @@ public sealed partial class MainWindow : Window
 
     private PhoneLink? _helpPhone; // the one the banner is about
 
-    public event Action? QuitRequested;
+    public event Action<UpdateAtExit>? QuitRequested;
 
-    public MainWindow(MessageStore store, PhoneLinks links, bool demo)
+    internal MainWindow(MessageStore store, PhoneLinks links, Updater updater, bool demo)
     {
-        (_store, _links) = (store, links);
+        (_store, _links, _updater) = (store, links, updater);
         InitializeComponent();
         ConversationList.ItemsSource = _conversations;
         MessageList.ItemsSource = _messages;
@@ -121,7 +125,7 @@ public sealed partial class MainWindow : Window
                     new MenuFlyoutItem { Text = "Opsæt telefoner", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
                     autostart,
                     new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
-                    new MenuFlyoutItem { Text = "Afslut", Command = new Command(Quit) }
+                    new MenuFlyoutItem { Text = "Afslut", Command = new Command(() => Quit(UpdateAtExit.Yes)) }
                 }
             }
         };
@@ -134,6 +138,7 @@ public sealed partial class MainWindow : Window
         // Sync events arrive on background threads. None of them change the text in the composer.
         _links.DataChanged += QueueRefresh;
         _links.Changed += () => DispatcherQueue.TryEnqueue(ShowState);
+        _updater.Ready += () => DispatcherQueue.TryEnqueue(ShowUpdate);
         _links.MessageArrived += (link, message) => DispatcherQueue.TryEnqueue(() => Notify(link, message));
         if (!demo)
         {
@@ -169,14 +174,14 @@ public sealed partial class MainWindow : Window
         OfferSetup();
     }
 
-    public void Quit()
+    public void Quit(UpdateAtExit update)
     {
         _quitting = true;
         SaveDraft();
         SavePlacement();
         _tray.Dispose();
         try { AppNotificationManager.Default.Unregister(); } catch (Exception) { /* not registered in demo mode */ }
-        QuitRequested?.Invoke();
+        QuitRequested?.Invoke(update);
     }
 
     private void SavePlacement()
@@ -828,18 +833,49 @@ public sealed partial class MainWindow : Window
 
     private void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
 
-    private void ShowAbout() => ShowDialog(new ContentDialog
+    private void ShowAbout()
     {
-        Title = "iPhoneLink",
-        Content = new TextBlock
+        var text = new TextBlock
         {
             Text = $"Version {AppInfo.Version}\n\nBeskeder fra dine telefoner på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true
-        },
-        CloseButtonText = "Luk",
-        DefaultButton = ContentDialogButton.Close
-    });
+        };
+        var outcome = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(outcome, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var check = new Button { Content = "Søg efter ny version" };
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            outcome.Visibility = Visibility.Visible;
+            outcome.Text = "Søger. Det kan tage lidt tid, hvis der er en ny version at hente...";
+            outcome.Text = await _updater.CheckAsync() switch
+            {
+                UpdateResult.Ready => $"Version {_updater.ReadyVersion} er hentet. Luk dette vindue, og tryk på Genstart nu.",
+                UpdateResult.Newest => "Du har den nyeste version.",
+                UpdateResult.NotInstalled => "Denne udgave er ikke installeret og kan derfor ikke opdatere sig selv.",
+                _ => "Kunne ikke hente en ny version lige nu. Prøv igen senere."
+            };
+            check.IsEnabled = true;
+        };
+        ShowDialog(new ContentDialog
+        {
+            Title = "iPhoneLink",
+            Content = new StackPanel { Spacing = 12, Children = { text, check, outcome } },
+            CloseButtonText = "Luk",
+            DefaultButton = ContentDialogButton.Close
+        });
+    }
+
+    // ---- New version ----
+
+    private void ShowUpdate()
+    {
+        UpdateBar.Title = $"Version {_updater.ReadyVersion} er klar";
+        UpdateBar.IsOpen = true;
+    }
+
+    private void Update_Click(object sender, RoutedEventArgs e) => Quit(UpdateAtExit.AndRestart);
 
     // ---- Unread count in the tray and on the taskbar ----
 

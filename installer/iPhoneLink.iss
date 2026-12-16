@@ -53,11 +53,19 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
 
 [Run]
 Filename: "{app}\iPhoneLink.exe"; Description: "Åbn iPhoneLink"; Flags: postinstall nowait skipifsilent
+; The app updates itself by running this program silently, see Updater.cs.
+Filename: "{app}\iPhoneLink.exe"; Flags: nowait skipifnotsilent; Check: RelaunchIs('window')
+Filename: "{app}\iPhoneLink.exe"; Parameters: "--background"; Flags: nowait skipifnotsilent; Check: RelaunchIs('--background')
 
 [Code]
 function IsFirstInstall: Boolean;
 begin
   Result := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7A52-3C1D-4E0B-9B57-5D6C1F0A8E34}_is1');
+end;
+
+function RelaunchIs(Value: String): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|}') = Value;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

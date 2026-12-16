@@ -128,7 +128,8 @@
 - [ ] Automatisk start i bakken, kan slås til og fra i guiden og i bakkeikonets menu: bygget, mangler prøve med rigtigt login
 - [ ] Afinstallation, der spørger, om beskederne også skal slettes: bygget, spørgsmålet mangler prøve
 - [ ] Signering, så Windows ikke advarer ved installation
-- [ ] Opdateringer
+- [x] Automatiske opdateringer via GitHub med signerede pakker: hent, afvis forfalskede, genstart og installation ved login er afprøvet med en lokal server
+- [ ] Udgive den første version på GitHub, og se en rigtig opdatering derfra
 - [ ] MSIX-pakke til Microsoft Store
 - [ ] Test på flere Bluetooth-adaptere og Windows 10
 - [ ] Privatlivspolitik og udgivelse i Microsoft Store
