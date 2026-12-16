@@ -90,6 +90,8 @@ If the phone does not appear in the guide, pair it in Windows under **Settings >
 
 Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it runs. If that happens, the app offers a button that closes it.
 
+Phone Link can also break the pairing, so the phone looks paired but cannot be reached. The app then shows **Par igen**. It closes Phone Link, removes the broken pairing from Windows and pairs the phone again. You only make the phone forget the PC and confirm the code. Your conversations are kept. You can also choose **Par igen** in the phone's menu in the guide.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

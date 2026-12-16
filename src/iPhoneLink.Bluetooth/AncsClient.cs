@@ -57,7 +57,7 @@ public sealed class AncsClient : IDisposable
         return null;
     }
 
-    private static string AddressOf(string deviceId) => deviceId[(deviceId.LastIndexOf('-') + 1)..];
+    internal static string AddressOf(string deviceId) => deviceId[(deviceId.LastIndexOf('-') + 1)..];
 
     /// <summary>
     /// The PC cannot reach an iPhone this way by itself. The phone connects within seconds when it sees that the PC offers something,

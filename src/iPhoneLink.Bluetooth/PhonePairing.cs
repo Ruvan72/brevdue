@@ -61,6 +61,32 @@ public static class PhonePairing
         finally { pairing.PairingRequested -= OnRequested; }
     }
 
+    /// <summary>
+    /// Removes what Windows knows about the phone. It is paired twice, for Bluetooth and Bluetooth LE, and another program can break
+    /// one of them, which leaves a phone that looks paired but cannot be used. Returns false if Windows does not allow it.
+    /// </summary>
+    public static async Task<bool> ForgetAsync(string deviceId)
+    {
+        var done = true;
+        foreach (var selector in new[] { BluetoothDevice.GetDeviceSelectorFromPairingState(true), BluetoothLEDevice.GetDeviceSelectorFromPairingState(true) })
+            foreach (var info in await DeviceInformation.FindAllAsync(selector))
+                if (AncsClient.AddressOf(info.Id) == AncsClient.AddressOf(deviceId))
+                    done &= (await info.Pairing.UnpairAsync()).Status is DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired;
+        return done;
+    }
+
+    /// <summary>Waits until an unpaired phone can be seen. Returns false if that takes too long.</summary>
+    public static async Task<bool> WaitForAsync(string deviceId, TimeSpan timeout, CancellationToken ct)
+    {
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var search = new Search();
+        search.Changed += devices => { if (devices.Any(d => d.Id == deviceId)) seen.TrySetResult(); };
+        search.Start();
+        try { await seen.Task.WaitAsync(timeout, ct); }
+        catch (TimeoutException) { return false; }
+        return true;
+    }
+
     /// <summary>Searches for unpaired devices until disposed. The event is raised on background threads.</summary>
     public sealed partial class Search : IDisposable
     {

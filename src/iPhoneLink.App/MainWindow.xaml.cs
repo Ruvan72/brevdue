@@ -733,7 +733,7 @@ public sealed partial class MainWindow : Window
         LinkState.Busy => "forbindelsen er optaget",
         LinkState.BluetoothMissing => "pc'en har ikke Bluetooth",
         LinkState.BluetoothOff => "Bluetooth er slået fra",
-        LinkState.PhoneNotFound => "ikke parret",
+        LinkState.PhoneNotFound => "skal parres igen",
         LinkState.AccessMissing => "mangler tilladelse",
         _ => "ingen kontakt"
     };
@@ -763,7 +763,7 @@ public sealed partial class MainWindow : Window
             null when links.Count == 0 => ("Tilføj din telefon", "Guiden viser dig trin for trin, hvordan du forbinder en iPhone eller Android-telefon.", "Åbn guiden"),
             null => ("", "", ""),
             LinkState.Busy => ("Et andet program bruger forbindelsen", $"Det er som regel Microsoft Phone Link. Luk det for at bruge {name} her.", "Luk Phone Link"),
-            LinkState.PhoneNotFound => ($"{name} er ikke parret med pc'en", "Guiden viser dig trin for trin, hvordan du forbinder telefonen igen.", "Åbn guiden"),
+            LinkState.PhoneNotFound => ($"{name} skal parres igen", "Parringen med pc'en er gået i stykker. Det kan ske, hvis Phone Link har været åben. Dine beskeder er her stadig.", "Par igen"),
             LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", "iPhoneLink taler med telefonen over Bluetooth. Tilslut en Bluetooth-adapter for at bruge appen.", "Prøv igen"),
             LinkState.BluetoothOff => ("Bluetooth er slået fra på pc'en", "Slå det til for at få kontakt til telefonen. Det, du har skrevet, er gemt.", "Slå Bluetooth til"),
             LinkState.AccessMissing => ($"Giv adgang på {name}", iPhone

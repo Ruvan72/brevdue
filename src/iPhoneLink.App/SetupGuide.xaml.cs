@@ -53,6 +53,7 @@ public sealed partial class SetupGuide : ContentDialog
     private RadioStatus? _radio; // null until the first check is done
     private IReadOnlyList<PairedDevice>? _paired; // null until the first check is done
     private HashSet<string>? _seen; // paired devices that are not new; null while that is unknown
+    private readonly CancellationTokenSource _stop = new();
     private bool _checking, _pairing, _adding, _closed;
     private int _checks;
 
@@ -71,6 +72,7 @@ public sealed partial class SetupGuide : ContentDialog
         Closed += (_, _) =>
         {
             _closed = true;
+            _stop.Cancel();
             _links.Changed -= OnChanged;
             _timer.Stop();
             _code?.TrySetResult(false);
@@ -165,7 +167,13 @@ public sealed partial class SetupGuide : ContentDialog
         foreach (var gone in PhonePanel.Children.OfType<PhoneCard>().Where(c => !phones.Any(p => p.Phone.Id == c.Phone.Id && p.Link == c.Link)).ToList()) PhonePanel.Children.Remove(gone);
         foreach (var (phone, link) in phones)
             if (PhonePanel.Children.OfType<PhoneCard>().FirstOrDefault(c => c.Phone.Id == phone.Id) is { } card) card.Update(phone);
-            else PhonePanel.Children.Insert(link is null ? PhonePanel.Children.Count : PhonePanel.Children.OfType<PhoneCard>().Count(c => c.Link is not null), new PhoneCard(_links, phone, link));
+            else
+            {
+                var added = new PhoneCard(_links, phone, link);
+                added.RepairRequested += Repair;
+                PhonePanel.Children.Insert(link is null ? PhonePanel.Children.Count : PhonePanel.Children.OfType<PhoneCard>().Count(c => c.Link is not null), added);
+            }
+        foreach (var card in PhonePanel.Children.OfType<PhoneCard>()) card.SetPairing(_pairing || _radio != RadioStatus.On);
         Show(PhonePanel, phones.Count > 0);
     }
 
@@ -232,14 +240,8 @@ public sealed partial class SetupGuide : ContentDialog
     {
         if (_pairing || e.ClickedItem is not NearbyDevice device) return;
         _pairing = true;
-        PairingText.Text = $"Parrer med {device.Name}...";
-        Update(); // also stops the search, which would slow the pairing down
-        DevicePairingResultStatus status;
-        try { status = await PhonePairing.PairAsync(device.Id, ConfirmCodeAsync); }
-        catch (Exception) { status = DevicePairingResultStatus.Failed; }
-        _code?.TrySetResult(false); // the phone gave up while the code was shown
-        var success = status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired;
-        if (success)
+        var problem = await PairAsync(device.Id, device.Name);
+        if (problem is null)
         {
             // It is busy right after pairing. Whether it is an iPhone decides if older messages belong to it, so it is asked a few times.
             PairedDevice? phone = null;
@@ -249,16 +251,68 @@ public sealed partial class SetupGuide : ContentDialog
             phone ??= new(device.Id, device.Name, false, true, device.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)); // corrected later if it is wrong
             Use(phone with { Name = device.Name }); // also when the guide was closed in the meantime
         }
+        EndPairing(problem);
+    }
+
+    /// <summary>Returns what went wrong, or null if the phone is paired now.</summary>
+    private async Task<string?> PairAsync(string id, string name)
+    {
+        PairingText.Text = $"Parrer med {name}...";
+        Update(); // also stops the search, which would slow the pairing down
+        DevicePairingResultStatus status;
+        try { status = await PhonePairing.PairAsync(id, ConfirmCodeAsync); }
+        catch (Exception) { status = DevicePairingResultStatus.Failed; }
+        _code?.TrySetResult(false); // the phone gave up while the code was shown
+        return status switch
+        {
+            DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired => null,
+            DevicePairingResultStatus.RejectedByHandler or DevicePairingResultStatus.ConnectionRejected => "Parringen blev afvist. Prøv en gang til.",
+            DevicePairingResultStatus.AuthenticationTimeout => "Det tog for lang tid. Prøv igen, og godkend koden på begge enheder.",
+            _ => "Parringen lykkedes ikke. Tjek, at telefonen har glemt denne pc, og prøv igen. Du kan også parre den i Windows' indstillinger."
+        };
+    }
+
+    private void EndPairing(string? problem)
+    {
         _pairing = false;
         if (_closed) return;
-        PairingText.Text = success ? "" : status switch
-        {
-            DevicePairingResultStatus.RejectedByHandler or DevicePairingResultStatus.ConnectionRejected => "Parringen blev afvist. Vælg telefonen igen for at prøve en gang til.",
-            DevicePairingResultStatus.AuthenticationTimeout => "Det tog for lang tid. Vælg telefonen igen, og godkend koden på begge enheder.",
-            _ => "Parringen lykkedes ikke. Prøv igen, eller par telefonen i Windows' indstillinger."
-        };
+        PairingText.Text = problem ?? "";
         Update();
+        if (problem is not null) PairingText.StartBringIntoView();
         Check();
+    }
+
+    /// <summary>Starts over with a phone whose pairing is broken. Its conversations belong to its address, so they are kept.</summary>
+    private async void Repair(PhoneCard card)
+    {
+        if (_pairing) return;
+        _pairing = true;
+        _adding = false;
+        var phone = card.Phone;
+        PairingText.Text = $"Leder efter {phone.Name}. Hold siden med Bluetooth åben på telefonen...";
+        Update();
+        PairingText.StartBringIntoView();
+        string? problem;
+        try
+        {
+            MainWindow.ClosePhoneLink(); // it would take the phone again
+            if (!await PhonePairing.ForgetAsync(phone.Device)) problem = "Windows ville ikke slippe den gamle parring. Fjern telefonen i Windows' indstillinger under Bluetooth og enheder, og prøv igen.";
+            else if (!await PhonePairing.WaitForAsync(phone.Device, TimeSpan.FromMinutes(1), _stop.Token)) problem = $"Pc'en kunne ikke finde {phone.Name}. Tjek, at siden med Bluetooth er åben på telefonen, og prøv igen.";
+            else problem = await PairAsync(phone.Device, phone.Name);
+        }
+        catch (Exception) { problem = "Det lykkedes ikke. Tjek, at Bluetooth er slået til, og prøv igen."; }
+        if (problem is null)
+        {
+            PairingText.Text = $"Parret. Forbinder til {phone.Name}...";
+            Update();
+            // It is busy right after pairing, so it is asked a few times.
+            for (var i = 0; i < 10 && !_closed && _links.Find(phone.Id) is { State: LinkState.PhoneNotFound or LinkState.OutOfReach or LinkState.Disconnected } link; i++)
+            {
+                link.Sync.Wake();
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+        }
+        EndPairing(problem);
     }
 
     /// <summary>Called on a background thread while Windows and the phone wait for an answer.</summary>
@@ -271,6 +325,7 @@ public sealed partial class SetupGuide : ContentDialog
                 _code = answer;
                 CodeText.Text = code;
                 Update();
+                CodePanel.StartBringIntoView();
             })) answer.TrySetResult(false);
         return answer.Task;
     }

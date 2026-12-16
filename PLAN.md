@@ -57,6 +57,7 @@
 - [x] Hits markeres i samtalen, og man kan hoppe til forrige og næste hit
 - [x] Nyt udseende: egen titellinje, billede øverst i samtalen, dato mellem dagene og menu med "..."
 - [x] Forbindelsesstatus og hjælp, når Phone Link blokerer
+- [x] Par igen fra appen, når parringen er gået i stykker, for eksempel på grund af Phone Link
 - [x] Modtagne bobler med tydeligere farve (den blå beholdes)
 - [x] Valgt person til venstre med tydeligere baggrund
 - [x] Tekststørrelse med Ctrl og +/-, nulstil med Ctrl+0, huskes pr. pc
