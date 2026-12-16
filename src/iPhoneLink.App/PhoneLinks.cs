@@ -59,13 +59,14 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         if (!demo) _ = FindFirstPhoneAsync();
     }
 
-    /// <summary>Starts using a paired phone.</summary>
+    /// <summary>Starts using a paired phone, or updates what is known about one in use.</summary>
     public void Use(PairedDevice device)
     {
         lock (_lock)
         {
             var phone = store.UsePhone(device.Id, device.Name, device.IsIPhone);
-            if (Find(phone.Id) is null) Add(phone);
+            if (Find(phone.Id) is { } link) link.Phone = phone;
+            else Add(phone);
         }
         Changed?.Invoke();
         DataChanged?.Invoke(); // names of phones are shown when there are several
@@ -111,15 +112,17 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
     /// </summary>
     private async Task FindFirstPhoneAsync()
     {
-        while (!_stop.IsCancellationRequested)
+        for (var tries = 1; !_stop.IsCancellationRequested; tries++)
         {
             var known = store.GetPhones();
             var waiting = known.Any(p => p.Device == "");
             if (known.Count > 0 && !waiting) break;
             try
             {
-                var paired = (await PhoneConnector.GetPairedAsync()).Where(d => d.IsPhone && (d.IsIPhone || !waiting)).ToList();
-                if (paired.Count == 1) Use(paired[0]);
+                var all = await PhoneConnector.GetPairedAsync();
+                var paired = all.Where(d => d.IsPhone && (d.IsIPhone || !waiting)).ToList();
+                // One that is unknown right now could be another phone, so it gets a few chances before the choice is made.
+                if (paired.Count == 1 && (tries > 3 || !all.Any(d => d.IsUnknown))) Use(paired[0]);
             }
             catch (Exception) { } // Bluetooth is off or changing state; tried again in a moment
             if (IsSearching)
@@ -127,7 +130,8 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
                 IsSearching = false;
                 Changed?.Invoke();
             }
-            try { await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token); }
+            // The phone may be long gone, so it is not searched for that often forever.
+            try { await Task.Delay(TimeSpan.FromSeconds(tries < 24 ? 5 : 60), _stop.Token); }
             catch (OperationCanceledException) { return; }
         }
         IsSearching = false;

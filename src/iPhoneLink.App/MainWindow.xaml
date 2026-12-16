@@ -248,7 +248,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="FromBox" Header="Fra" MinWidth="140" MaxWidth="220">
+                    <ComboBox x:Name="FromBox" Header="Fra" SelectionChanged="FromBox_SelectionChanged" MinWidth="140" MaxWidth="220">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="local:PhoneLink">
                                 <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
@@ -272,6 +272,10 @@
             </Grid>
 
             <ListView x:Name="MessageList" Grid.Row="1" SelectionMode="None" Padding="16,0" ContainerContentChanging="MessageList_ContainerContentChanging">
+                <!-- None: by default a new message fades in so slowly that its place looks empty -->
+                <ListView.ItemContainerTransitions>
+                    <TransitionCollection />
+                </ListView.ItemContainerTransitions>
                 <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView" VerticalAlignment="Bottom" />
@@ -287,7 +291,7 @@
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:MessageItem">
                         <StackPanel>
-                            <Grid Visibility="{x:Bind DayVisibility}" ColumnSpacing="16" Margin="0,12,0,12">
+                            <Grid Visibility="{x:Bind DayVisibility, Mode=OneWay}" ColumnSpacing="16" Margin="0,12,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -295,7 +299,7 @@
                                 </Grid.ColumnDefinitions>
                                 <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                                 <Border Grid.Column="1" Background="{ThemeResource DayBrush}" CornerRadius="12" Padding="14,3,14,4">
-                                    <TextBlock Text="{x:Bind Day}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" />
+                                    <TextBlock Text="{x:Bind Day, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" />
                                 </Border>
                                 <Rectangle Grid.Column="2" Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             </Grid>
@@ -304,10 +308,10 @@
                                     <TextBlock x:Name="MessageText" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </Border>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{x:Bind Side}">
-                                    <TextBlock Text="{x:Bind Info}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                                    <TextBlock Text="{x:Bind Info, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <HyperlinkButton Content="Prøv igen" Tag="{x:Bind Id}" Click="Retry_Click" Padding="6,2" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}"
-                                                     Visibility="{x:Bind RetryVisibility}" />
+                                                     Visibility="{x:Bind RetryVisibility, Mode=OneWay}" />
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>

@@ -20,11 +20,12 @@ public sealed class MapClient(Stream stream) : IAsyncDisposable
         await _obex.SetPathAsync(["telecom", "msg"], ct);
     }
 
-    public async Task<IReadOnlyList<MapMessageInfo>> ListAsync(string folder, ushort max, CancellationToken ct = default)
+    /// <summary>Newest first, skipping the number given by the offset.</summary>
+    public async Task<IReadOnlyList<MapMessageInfo>> ListAsync(string folder, ushort max, CancellationToken ct = default, ushort offset = 0)
     {
         var result = await _obex.GetAsync([
             ObexHeader.Type("x-bt/MAP-msg-listing"), ObexHeader.Name(folder),
-            AppParams.Header(AppParams.U16(0x01, max), AppParams.U16(0x02, 0))], ct); // max count, start offset
+            AppParams.Header(AppParams.U16(0x01, max), AppParams.U16(0x02, offset))], ct); // max count, start offset
         return ParseListing(result.Body);
     }
 

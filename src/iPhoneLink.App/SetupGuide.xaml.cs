@@ -52,6 +52,7 @@ public sealed partial class SetupGuide : ContentDialog
     private TaskCompletionSource<bool>? _code;
     private RadioStatus? _radio; // null until the first check is done
     private IReadOnlyList<PairedDevice>? _paired; // null until the first check is done
+    private HashSet<string>? _seen; // paired devices that are not new; null while that is unknown
     private bool _checking, _pairing, _adding, _closed;
     private int _checks;
 
@@ -89,12 +90,14 @@ public sealed partial class SetupGuide : ContentDialog
         {
             _radio = await PhonePairing.GetRadioStatusAsync();
             Update(); // the list of phones can take several seconds while Bluetooth is busy
-            var before = _paired;
-            var paired = _radio == RadioStatus.On ? (await PhoneConnector.GetPairedAsync()).Where(p => p.IsPhone).ToList() : [];
+            var all = _radio == RadioStatus.On ? await PhoneConnector.GetPairedAsync() : null;
             if (_closed || _pairing) return;
-            _paired = _radio == RadioStatus.On ? paired : null; // unknown while Bluetooth is off, so phones do not look new when it is turned on
+            _paired = all?.Where(p => p.IsPhone).ToList();
+            if (_search is null || _seen is null || all is null) _seen = all?.Select(p => p.Id).ToHashSet();
             // Paired in Windows' settings instead of here, while the user is adding a phone.
-            if (_search is not null && before is not null && paired.FirstOrDefault(p => before.All(b => b.Id != p.Id) && !IsUsed(p)) is { } added) Use(added);
+            else if (_paired!.FirstOrDefault(p => !_seen.Contains(p.Id) && !IsUsed(p)) is { } added) Use(added);
+            // A phone that did not answer when it was paired can turn out to be an iPhone.
+            if (_paired?.FirstOrDefault(p => p.IsIPhone && _links.All.Any(l => l.Phone.Device == p.Id && !l.Phone.IsIPhone)) is { } iPhone) _links.Use(iPhone);
             // Do not make the user wait for the next ordinary attempt. Every other check is enough.
             if (_checks++ % 2 == 0)
                 foreach (var link in _links.All.Where(l => l.State is not (LinkState.Connected or LinkState.Connecting or LinkState.Busy)
@@ -111,6 +114,7 @@ public sealed partial class SetupGuide : ContentDialog
     private void Use(PairedDevice device)
     {
         _adding = false;
+        _seen?.Add(device.Id); // not new if the user stops using it again
         _links.Use(device);
     }
 
@@ -236,9 +240,12 @@ public sealed partial class SetupGuide : ContentDialog
         var success = status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired;
         if (success)
         {
-            PairedDevice phone;
-            try { phone = await PhoneConnector.DescribeAsync(device.Id); }
-            catch (Exception) { phone = new(device.Id, device.Name, false, true, device.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)); }
+            // It is busy right after pairing. Whether it is an iPhone decides if older messages belong to it, so it is asked a few times.
+            PairedDevice? phone = null;
+            for (var i = 0; i < 5 && phone is null; i++)
+                try { phone = await PhoneConnector.DescribeAsync(device.Id); }
+                catch (Exception) { await Task.Delay(TimeSpan.FromSeconds(2)); }
+            phone ??= new(device.Id, device.Name, false, true, device.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase)); // corrected later if it is wrong
             Use(phone with { Name = device.Name }); // also when the guide was closed in the meantime
         }
         _pairing = false;

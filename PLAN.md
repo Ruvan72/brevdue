@@ -87,11 +87,15 @@
 - [x] Android: SMS og RCS i begge retninger, også beskeder skrevet på telefonen
 - [x] Én forbindelse pr. telefon: Android virker, mens iPhonen er uden for rækkevidde
 - [x] Stop og genstart af en telefon uden dobbelte beskeder
+- [x] Hele appen med begge telefoner forbundet samtidig
 - [x] Vinduet: mærkat på hver samtale, vis én telefon, valg af telefon ved "Ny besked"
 - [x] Guiden: tilføj, omdøb og stop en telefon
+- [x] Antal ulæste på hver telefons navn
+- [x] Beskeder fra en lang pause hentes alle (op til 1000), afprøvet mod en simuleret telefon
 
 **Mangler**
-- [ ] Hele appen med begge telefoner forbundet samtidig
+- [ ] Hente mere end 100 nye beskeder fra en rigtig Android-telefon
+- [ ] Sende fra appen via begge telefoner
 - [ ] Parre en Android-telefon direkte fra guiden
 - [ ] Android: gruppebeskeder og MMS med billede
 - [ ] Hente billeder i MMS fra Android

@@ -6,7 +6,8 @@ using Windows.Networking.Sockets;
 
 namespace iPhoneLink.Bluetooth;
 
-public sealed record PairedDevice(string Id, string Name, bool IsConnected, bool IsPhone, bool IsIPhone);
+/// <param name="IsUnknown">Windows could not tell what it is right now, so it may be a phone.</param>
+public sealed record PairedDevice(string Id, string Name, bool IsConnected, bool IsPhone, bool IsIPhone, bool IsUnknown = false);
 
 /// <summary>Finds paired phones and opens RFCOMM connections to their services.</summary>
 public static class PhoneConnector
@@ -19,18 +20,18 @@ public static class PhoneConnector
     public static async Task<IReadOnlyList<PairedDevice>> GetPairedAsync()
     {
         var all = await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true));
-        var described = await Task.WhenAll(all.Select(info => AskAsync(() => DescribePairedAsync(info))));
-        return [.. described.OfType<PairedDevice>()];
+        return await Task.WhenAll(all.Select(info => AskAsync(() => DescribePairedAsync(info))));
     }
 
-    private static async Task<PairedDevice?> DescribePairedAsync(DeviceInformation info)
+    private static async Task<PairedDevice> DescribePairedAsync(DeviceInformation info)
     {
+        var unknown = new PairedDevice(info.Id, info.Name, false, false, false, IsUnknown: true);
         try
         {
             using var device = await BluetoothDevice.FromIdAsync(info.Id);
-            return device is null ? null : await DescribeAsync(device, info.Name, BluetoothCacheMode.Cached);
+            return device is null ? unknown : await DescribeAsync(device, info.Name, BluetoothCacheMode.Cached);
         }
-        catch (System.Runtime.InteropServices.COMException) { return null; } // Windows cannot describe it right now; the others still count
+        catch (System.Runtime.InteropServices.COMException) { return unknown; } // the others still count
     }
 
     /// <summary>Now and then Windows takes about 40 seconds to answer, while the same question asked again is answered at once.</summary>
@@ -52,7 +53,7 @@ public static class PhoneConnector
     public static async Task<bool> IsPairedAsync(string deviceId) =>
         (await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true))).Any(d => d.Id == deviceId);
 
-    /// <summary>Asks the device itself, as Windows does not know the services of a newly paired phone yet.</summary>
+    /// <summary>Asks the device itself, as Windows does not know the services of a newly paired phone yet. Fails if it does not answer.</summary>
     public static async Task<PairedDevice> DescribeAsync(string deviceId)
     {
         using var device = await OpenAsync(deviceId);
@@ -63,6 +64,8 @@ public static class PhoneConnector
     private static async Task<PairedDevice> DescribeAsync(BluetoothDevice device, string name, BluetoothCacheMode mode)
     {
         var result = await device.GetRfcommServicesAsync(mode);
+        // Windows also reports success when the device is away. Without services nothing can be said about it.
+        if (mode == BluetoothCacheMode.Uncached && (result.Error != BluetoothError.Success || result.Services.Count == 0)) throw new PhoneOutOfReachException();
         var services = result.Services.Select(s => s.ServiceId.Uuid).ToHashSet();
         foreach (var service in result.Services) service.Dispose();
         return new(device.DeviceId, name, device.ConnectionStatus == BluetoothConnectionStatus.Connected,

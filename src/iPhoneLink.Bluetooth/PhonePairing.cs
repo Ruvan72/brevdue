@@ -37,7 +37,7 @@ public static class PhonePairing
         catch (Exception) { return false; }
     }
 
-    private static async Task<Radio?> GetRadioAsync() =>
+    internal static async Task<Radio?> GetRadioAsync() =>
         (await Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
 
     /// <summary>Pairs after the user has confirmed that both devices show the same code.</summary>

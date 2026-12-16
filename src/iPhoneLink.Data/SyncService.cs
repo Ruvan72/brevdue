@@ -18,10 +18,14 @@ public enum ContactsState { Unknown, Loading, Ready, AccessMissing, Failed }
 public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int phone)
 {
     private static readonly TimeSpan[] RetryDelays = [.. new[] { 2, 5, 10, 30 }.Select(s => TimeSpan.FromSeconds(s))];
+    private const int ImportStep = 20, MaxNotifications = 5;
+    private const ushort MaxHistory = 1000, PageSize = 100;
+    private static readonly TimeSpan LookBackInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
     private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}";
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private Task _contacts = Task.CompletedTask;
+    private DateTime _lookedBack;
 
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Shorter while something is unread, to notice soon when it is read on the phone.</summary>
@@ -112,34 +116,71 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         {
             connected();
             SetState(LinkState.Connected);
-            var hasSent = true;
             while (true)
             {
                 var firstImport = store.GetMeta(_importedMeta) != "1";
                 await SyncInboxAsync(map, firstImport, ct);
-                if (hasSent) hasSent = await SyncSentAsync(map, firstImport, ct);
+                await SyncSentAsync(map, firstImport, ct);
                 if (firstImport) store.SetMeta(_importedMeta, "1");
                 await SendQueueAsync(map, ct);
                 if (_contacts.IsCompleted && ContactsAreOld()) _contacts = SyncContactsAsync(ct);
-                await WaitAsync(store.HasUnread(phone) ? UnreadPollInterval : PollInterval, ct);
+                await WaitAsync(store.HasRecentUnread(phone) ? UnreadPollInterval : PollInterval, ct);
             }
         }
     }
 
-    /// <summary>An iPhone only offers the latest 10 messages, an Android phone all of them. After the first time only new ones are needed.</summary>
-    private static ushort ListSize(bool firstImport) => firstImport ? (ushort)1000 : (ushort)100;
+    /// <summary>
+    /// An iPhone only offers the latest 10 messages, an Android phone all of them. After the first time, only as many as needed
+    /// to reach one that is known already, or the given time. Oldest first, so nothing is skipped if the link breaks halfway.
+    /// </summary>
+    private async Task<IReadOnlyList<MapMessageInfo>> ListAsync(MapClient map, string folder, bool firstImport, Func<MapMessageInfo, string?> keyOf,
+        DateTimeOffset? backTo, CancellationTokenSource timeout)
+    {
+        if (firstImport) return [.. (await map.ListAsync(folder, MaxHistory, timeout.Token)).Reverse()];
+        var all = new List<MapMessageInfo>();
+        var handles = new HashSet<string>();
+        for (ushort offset = 0; offset < MaxHistory; offset += PageSize)
+        {
+            timeout.CancelAfter(OperationTimeout);
+            var page = await map.ListAsync(folder, PageSize, timeout.Token, offset);
+            // A message that arrives in between moves the others, so some can come twice.
+            var fresh = page.Where(m => handles.Add(m.Handle)).ToList();
+            all.AddRange(fresh);
+            if (page.Count < PageSize || fresh.Count == 0) break;
+            var reachedKnown = page.Any(m => keyOf(m) is { } key && store.IsKnown(key));
+            if (reachedKnown && (backTo is null || ParseTime(page[^1].DateTime) <= backTo)) break;
+        }
+        all.Reverse();
+        return all;
+    }
+
+    // Handles may be reused in a new session, so a message is recognised by its content.
+    private string InboxKey(MapMessageInfo info) => $"{phone}:{SenderOf(info)}\n{info.DateTime}\n{info.Subject}";
+    private string? SentKey(MapMessageInfo info) => info.RecipientAddress is { Length: > 0 } recipient ? $"{phone}:sent\n{recipient}\n{info.DateTime}\n{info.Subject}" : null;
+    private static string SenderOf(MapMessageInfo info) => info.SenderAddress is { Length: > 0 } a ? a : info.SenderName is { Length: > 0 } n ? n : "Ukendt";
+
+    /// <summary>A long history takes minutes to fetch. Meanwhile the user can see what is there and send messages.</summary>
+    private async Task PauseImportAsync(MapClient map, CancellationTokenSource timeout, CancellationToken ct)
+    {
+        timeout.CancelAfter(System.Threading.Timeout.InfiniteTimeSpan); // sending has its own
+        DataChanged?.Invoke();
+        await SendQueueAsync(map, ct);
+    }
 
     private async Task SyncInboxAsync(MapClient map, bool firstImport, CancellationToken ct)
     {
         using var timeout = Timeout(ct);
         var changed = false;
-        // Oldest first keeps the order when times are equal.
-        foreach (var info in (await map.ListAsync("inbox", ListSize(firstImport), timeout.Token)).Reverse())
+        var added = 0;
+        // Older ones are only looked at now and then, to see if they have been read on the phone.
+        DateTimeOffset? backTo = null;
+        if (DateTime.UtcNow - _lookedBack > LookBackInterval) (backTo, _lookedBack) = (store.OldestToSettle(phone), DateTime.UtcNow);
+        var list = await ListAsync(map, "inbox", firstImport, InboxKey, backTo, timeout);
+        for (var i = 0; i < list.Count; i++)
         {
+            var info = list[i];
             timeout.CancelAfter(OperationTimeout); // for each message, as there can be many
-            // Handles may be reused in a new session, so a message is recognised by its content.
-            var sender = info.SenderAddress is { Length: > 0 } a ? a : info.SenderName is { Length: > 0 } n ? n : "Ukendt";
-            var dedupe = $"{phone}:{sender}\n{info.DateTime}\n{info.Subject}";
+            var (sender, dedupe) = (SenderOf(info), InboxKey(info));
             if (store.IsKnown(dedupe))
             {
                 // One way only: unread on the phone does not undo reading on the PC.
@@ -157,30 +198,31 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             var stored = store.AddIncoming(phone, sender, info.SenderName, text, ParseTime(info.DateTime), info.IsRead, dedupe);
             if (stored is null) continue;
             changed = true;
-            if (!firstImport && !info.IsRead) MessageArrived?.Invoke(stored);
+            // After a long pause the number of unread messages says enough.
+            if (!firstImport && !info.IsRead && i >= list.Count - MaxNotifications) MessageArrived?.Invoke(stored);
+            if (++added % ImportStep == 0) await PauseImportAsync(map, timeout, ct);
         }
         if (changed) DataChanged?.Invoke();
     }
 
-    /// <summary>What was written on the phone itself. Returns false if the phone does not share it; an iPhone does not.</summary>
-    private async Task<bool> SyncSentAsync(MapClient map, bool firstImport, CancellationToken ct)
+    /// <summary>What was written on the phone itself. An iPhone does not share it.</summary>
+    private async Task SyncSentAsync(MapClient map, bool firstImport, CancellationToken ct)
     {
         using var timeout = Timeout(ct);
         IReadOnlyList<MapMessageInfo> sent;
-        try { sent = await map.ListAsync("sent", ListSize(firstImport), timeout.Token); }
-        catch (ObexException) { return false; }
+        try { sent = await ListAsync(map, "sent", firstImport, SentKey, null, timeout); }
+        catch (ObexException) { return; } // not shared, or busy right now: asked again next time
         var changed = false;
-        foreach (var info in sent.Reverse())
+        var added = 0;
+        foreach (var info in sent)
         {
             timeout.CancelAfter(OperationTimeout);
-            if (info.RecipientAddress is not { Length: > 0 } recipient) continue;
-            var dedupe = $"{phone}:sent\n{recipient}\n{info.DateTime}\n{info.Subject}";
-            if (store.IsKnown(dedupe)) continue;
-            store.AddSent(phone, recipient, info.RecipientName, await GetTextAsync(map, info, timeout.Token), ParseTime(info.DateTime), dedupe);
+            if (SentKey(info) is not { } dedupe || store.IsKnown(dedupe)) continue;
+            store.AddSent(phone, info.RecipientAddress!, info.RecipientName, await GetTextAsync(map, info, timeout.Token), ParseTime(info.DateTime), dedupe);
             changed = true;
+            if (++added % ImportStep == 0) await PauseImportAsync(map, timeout, ct);
         }
         if (changed) DataChanged?.Invoke();
-        return true;
     }
 
     private static async Task<string> GetTextAsync(MapClient map, MapMessageInfo info, CancellationToken ct)

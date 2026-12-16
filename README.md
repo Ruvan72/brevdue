@@ -11,7 +11,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 ## Features
 
 - **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
-- **Several phones at the same time.** Each conversation shows which phone it belongs to, and you can show one phone at a time. Replies always go out from the phone the conversation belongs to, and one phone can be out of range without affecting the others.
+- **Several phones at the same time.** Each conversation shows which phone it belongs to, and you can show one phone at a time. A number on each phone's name shows its unread messages. Replies always go out from the phone the conversation belongs to, and one phone can be out of range without affecting the others.
 - **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
 - **Reconnects by itself** when the phone is back in range.

@@ -9,6 +9,7 @@ using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
@@ -36,6 +37,8 @@ public sealed partial class MainWindow : Window
     private string? _address; // recipient of the open conversation
     private int _phone; // the phone it belongs to
     private int _filter; // only conversations on this phone; 0 is all
+    private readonly Dictionary<int, (SelectorBarItem Item, InfoBadge Badge)> _filterItems = [];
+    private IReadOnlyList<Phone> _senders = []; // what can be chosen for a new message
     private IReadOnlyDictionary<int, Phone> _phones = new Dictionary<int, Phone>(); // also those no longer in use
     private string? _key;
     private bool _updatingFilter;
@@ -281,6 +284,7 @@ public sealed partial class MainWindow : Window
         if (_address is not null)
         {
             // Learning the country from the contacts can change the key.
+            _phone = _store.Resolve(_phone);
             _key = _store.KeyFor(_phone, _address);
             if (_active && _store.MarkRead(_key)) _links.Find(_phone)?.Sync.Wake();
             HeaderTitle.Text = _store.GetTitle(_phone, _address);
@@ -289,6 +293,7 @@ public sealed partial class MainWindow : Window
         }
 
         ShowPhones();
+        ShowUnreadByPhone();
         var items = _store.GetConversations(SearchBox.Text, _filter).Select(c => new ConversationItem(c, PhoneLabel(c.Phone))).ToList();
         _updatingList = true;
         Merge(_conversations, items, (a, b) => a.Key == b.Key, (a, b) => a.SameAs(b));
@@ -299,9 +304,10 @@ public sealed partial class MainWindow : Window
 
         var search = SearchBox.Text.Trim();
         var stored = _key is null ? [] : _store.GetMessages(_key, search);
-        var messages = stored.Select((m, i) => new MessageItem(m, i > 0 ? stored[i - 1] : null)).ToList();
+        var canSend = _links.Find(_phone) is not null;
+        var messages = stored.Select((m, i) => new MessageItem(m, i > 0 ? stored[i - 1] : null, canSend)).ToList();
         var lastId = _messages.LastOrDefault()?.Id;
-        Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Source == b.Source && a.Info == b.Info && a.Day == b.Day);
+        Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Update(b));
         // A new message from the other person must not move the user away from the hit they are looking at.
         if (_messages.Count > 0 && _messages[^1].Id != lastId && (_hits.Count == 0 || _messages[^1].Source.IsOutgoing))
             MessageList.ScrollIntoView(_messages[^1]);
@@ -309,8 +315,8 @@ public sealed partial class MainWindow : Window
         EmptyText.Visibility = _address is null && NewHeader.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Changes only what differs, so scrolling and selection stay put.</summary>
-    private static void Merge<T>(ObservableCollection<T> target, List<T> source, Func<T, T, bool> sameItem, Func<T, T, bool> unchanged)
+    /// <summary>Changes only what differs, so scrolling and selection stay put. An item that cannot show the change itself is replaced.</summary>
+    private static void Merge<T>(ObservableCollection<T> target, List<T> source, Func<T, T, bool> sameItem, Func<T, T, bool> upToDate)
     {
         for (var i = 0; i < source.Count; i++)
         {
@@ -321,7 +327,7 @@ public sealed partial class MainWindow : Window
             else
             {
                 if (found != i) target.Move(found, i);
-                if (!unchanged(target[i], source[i])) target[i] = source[i];
+                if (!upToDate(target[i], source[i])) target[i] = source[i];
             }
         }
         while (target.Count > source.Count) target.RemoveAt(target.Count - 1);
@@ -346,10 +352,19 @@ public sealed partial class MainWindow : Window
         if (!phones.SequenceEqual(_phones.Values))
         {
             _phones = phones.ToDictionary(p => p.Id);
+            // The first phone can have been taken over by another. With only one phone there is no choice to show.
+            _filter = phones.Count > 1 ? _store.Resolve(_filter) : 0;
             _updatingFilter = true;
             FilterBar.Items.Clear();
+            _filterItems.Clear();
             foreach (var (id, name) in phones.Select(p => (p.Id, p.Name)).Prepend((0, "Alle")))
-                FilterBar.Items.Add(new SelectorBarItem { Text = name, Tag = id, IsSelected = id == _filter });
+            {
+                var badge = new InfoBadge { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+                var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(12, 10, 12, 10), Children = { new TextBlock { Text = name }, badge } };
+                var item = new SelectorBarItem { Child = content, Tag = id, IsSelected = id == _filter };
+                _filterItems[id] = (item, badge);
+                FilterBar.Items.Add(item);
+            }
             _updatingFilter = false;
             FilterRow.Visibility = phones.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -358,6 +373,20 @@ public sealed partial class MainWindow : Window
         if (label is null) return;
         HeaderPhone.Background = ConversationItem.PhoneBrushOf(label.Id);
         HeaderPhoneName.Text = label.Name;
+    }
+
+    /// <summary>On each phone's name, so unread messages are noticed while only another phone is shown.</summary>
+    private void ShowUnreadByPhone()
+    {
+        var counts = _store.CountUnreadByPhone();
+        foreach (var (id, (item, badge)) in _filterItems)
+        {
+            var count = counts.GetValueOrDefault(id);
+            badge.Value = count;
+            badge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var name = id == 0 ? "Alle" : _phones[id].Name;
+            AutomationProperties.SetName(item, count > 0 ? $"{name}, {count} ulæste" : name);
+        }
     }
 
     private void FilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -544,7 +573,8 @@ public sealed partial class MainWindow : Window
         Composer.Opacity = connected ? 1 : 0.6;
         SendButton.IsEnabled = canReply && connected;
         Composer.PlaceholderText = _address is not null && !canReply ? "Denne afsender kan ikke besvares"
-            : connected ? "Skriv en besked" : _links.Find(_phone) is { } link ? $"Du kan skrive, når der er kontakt til {link.Name}" : "Telefonen bruges ikke længere";
+            : connected ? "Skriv en besked" : _links.Find(_phone) is { } link ? $"Du kan skrive, når der er kontakt til {link.Name}" 
+            : _store.GetPhones().Any(p => p.Id == _phone && p.InUse) ? "Du kan skrive, når appen har fundet telefonen" : "Telefonen bruges ikke længere";
     }
 
     private void SaveDraft()
@@ -586,16 +616,32 @@ public sealed partial class MainWindow : Window
         RecipientBox.ItemsSource = null;
         Header.Visibility = Visibility.Collapsed;
         NewHeader.Visibility = Visibility.Visible;
-        // Most likely the phone being looked at; otherwise one that can send right now.
-        var phones = _links.All;
-        FromBox.ItemsSource = phones;
-        FromBox.SelectedItem = _links.Find(_filter) ?? _links.Find(_phone) ?? phones.FirstOrDefault(l => l.State == LinkState.Connected) ?? phones.FirstOrDefault();
-        FromBox.Visibility = phones.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        FromBox.SelectedItem = null;
+        _senders = [];
+        ShowSenders();
         CloseConversation();
         // The field was hidden until now and cannot take focus before it has been laid out and the click is finished.
         RecipientBox.UpdateLayout();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => RecipientBox.Focus(FocusState.Keyboard));
     }
+
+    /// <summary>Phones can be added, renamed or removed while a new message is being started.</summary>
+    private void ShowSenders()
+    {
+        var links = _links.All;
+        var phones = links.Select(l => l.Phone).ToList();
+        if (phones.SequenceEqual(_senders) && FromBox.SelectedItem is not null) return;
+        _senders = phones;
+        // Most likely the phone being looked at; otherwise one that can send right now.
+        var selected = links.FirstOrDefault(l => l == FromBox.SelectedItem) ?? _links.Find(_filter) ?? _links.Find(_phone)
+            ?? links.FirstOrDefault(l => l.State == LinkState.Connected) ?? links.FirstOrDefault();
+        FromBox.ItemsSource = links.ToList(); // a new list, as a changed name is not noticed otherwise
+        FromBox.SelectedItem = selected;
+        FromBox.Visibility = links.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>A contact's number can be written differently for another phone.</summary>
+    private void FromBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => RecipientBox.ItemsSource = Suggest(RecipientBox.Text);
 
     private void RecipientBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -610,7 +656,11 @@ public sealed partial class MainWindow : Window
         else if (text.Count(char.IsAsciiDigit) >= 3 && !text.Any(char.IsLetter) || text.Contains('@')) OpenConversation(phone, text);
         // A name is only accepted when it is unambiguous; otherwise the user picks from the list.
         else if (Suggest(text) is { Count: 1 } only) OpenConversation(phone, only[0].Number);
-        else sender.IsSuggestionListOpen = true;
+        else
+        {
+            sender.ItemsSource = Suggest(text);
+            sender.IsSuggestionListOpen = true;
+        }
     }
 
     private List<ContactSuggestion> Suggest(string text) =>
@@ -620,6 +670,8 @@ public sealed partial class MainWindow : Window
 
     private void ShowState()
     {
+        _phone = _store.Resolve(_phone); // the first phone can have been taken over by another
+        if (NewHeader.Visibility == Visibility.Visible) ShowSenders();
         UpdateComposer();
         var links = _links.All;
         var connected = links.Count(l => l.State == LinkState.Connected);
@@ -821,14 +873,25 @@ public sealed partial class MainWindow : Window
         if (!e.Arguments.TryGetValue("address", out var address)) return;
         // Notifications from before the app could use several phones do not name one; they came from the first.
         var phone = e.Arguments.TryGetValue("phone", out var id) && int.TryParse(id, CultureInfo.InvariantCulture, out var number) ? number : 1;
+        phone = _store.Resolve(phone);
         if (e.Arguments.TryGetValue("action", out var action) && action == "reply")
         {
-            if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply) && _links.Find(phone) is { } link)
+            if (e.UserInput.TryGetValue("reply", out var reply) && !string.IsNullOrWhiteSpace(reply))
             {
-                // Sending removes the stored draft, but text in progress must be kept.
                 var key = _store.KeyFor(phone, address);
                 SaveDraft();
                 var draft = _store.GetDraft(key);
+                if (_links.Find(phone) is not { } link)
+                {
+                    // The phone is not in use, so it cannot be sent. Kept as a draft and shown, so the text is not lost.
+                    var text = draft == "" ? reply.Trim() : $"{draft}\n{reply.Trim()}";
+                    if (_key == key) Composer.Text = text;
+                    else _store.SaveDraft(phone, address, text);
+                    ShowWindow();
+                    OpenConversation(phone, address);
+                    return;
+                }
+                // Sending removes the stored draft, but text in progress must be kept.
                 link.Sync.Send(address, reply.Trim());
                 _store.SaveDraft(phone, address, draft);
                 if (_store.MarkRead(key)) link.Sync.Wake();

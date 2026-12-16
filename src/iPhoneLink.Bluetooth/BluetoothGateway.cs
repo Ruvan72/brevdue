@@ -1,5 +1,6 @@
 using iPhoneLink.Core;
 using Windows.Devices.Bluetooth.Rfcomm;
+using Windows.Devices.Radios;
 
 namespace iPhoneLink.Bluetooth;
 
@@ -10,6 +11,8 @@ public sealed class NotificationHub : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MnsServer? _server;
     private DateTime _started;
+    private Radio? _radio; // kept, as its event stops when it is collected
+    private volatile bool _radioWasOff;
 
     public event Action? MessagesChanged;
 
@@ -22,9 +25,11 @@ public sealed class NotificationHub : IDisposable
         await _gate.WaitAsync();
         try
         {
-            if (_server is not null && (_server.Sessions > 0 || DateTime.UtcNow - _started < PhoneConnectsWithin)) return;
+            if (_server is not null && !_radioWasOff && (_server.Sessions > 0 || DateTime.UtcNow - _started < PhoneConnectsWithin)) return;
             _server?.Dispose();
             _server = null;
+            await WatchRadioAsync();
+            _radioWasOff = false;
             _server = await MnsServer.StartAsync();
             _started = DateTime.UtcNow;
             _server.EventReceived += _ => MessagesChanged?.Invoke();
@@ -32,7 +37,27 @@ public sealed class NotificationHub : IDisposable
         finally { _gate.Release(); }
     }
 
-    public void Dispose() => _server?.Dispose();
+    /// <summary>The next phone to connect starts the server over.</summary>
+    public void RadioWasOff() => _radioWasOff = true;
+
+    /// <summary>Bluetooth can be switched off and on between two attempts to connect.</summary>
+    private async Task WatchRadioAsync()
+    {
+        if (_radio is not null) _radio.StateChanged -= OnRadioChanged;
+        _radio = await PhonePairing.GetRadioAsync();
+        if (_radio is not null) _radio.StateChanged += OnRadioChanged;
+    }
+
+    private void OnRadioChanged(Radio radio, object args)
+    {
+        if (radio.State != RadioState.On) RadioWasOff();
+    }
+
+    public void Dispose()
+    {
+        if (_radio is not null) _radio.StateChanged -= OnRadioChanged;
+        _server?.Dispose();
+    }
 }
 
 /// <summary>The connection to one paired phone.</summary>
@@ -50,8 +75,8 @@ public sealed class BluetoothGateway(NotificationHub hub, string deviceId) : IPh
     {
         switch (await PhonePairing.GetRadioStatusAsync())
         {
-            case RadioStatus.Missing: throw new BluetoothMissingException();
-            case RadioStatus.Off: throw new BluetoothOffException();
+            case RadioStatus.Missing: hub.RadioWasOff(); throw new BluetoothMissingException();
+            case RadioStatus.Off: hub.RadioWasOff(); throw new BluetoothOffException();
         }
         if (!await PhoneConnector.IsPairedAsync(deviceId)) throw new PhoneNotFoundException();
         try { return await PhoneConnector.ConnectAsync(deviceId, service, ct); }

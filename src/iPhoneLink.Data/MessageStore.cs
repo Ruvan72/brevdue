@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using iPhoneLink.Core.Pbap;
 using Microsoft.Data.Sqlite;
 
@@ -38,7 +40,11 @@ public sealed class MessageStore : IDisposable
 {
     private readonly SqliteConnection _db;
     private readonly Lock _lock = new();
-    private readonly Dictionary<int, string> _regions = [];
+    private readonly ConcurrentDictionary<int, string> _regions = []; // also read outside the lock
+    private volatile int _first = FirstPhone;
+
+    /// <summary>Everything from before the app could use several phones belongs to this one.</summary>
+    private const int FirstPhone = 1;
 
     public MessageStore(string path, string password)
     {
@@ -72,6 +78,7 @@ public sealed class MessageStore : IDisposable
         Execute("UPDATE messages SET status = 5 WHERE status = 2");
         foreach (var phone in GetPhones())
             if (GetMeta($"region:{phone.Id}") is { } region) _regions[phone.Id] = region;
+        if (GetMeta("first") is { } first) _first = int.Parse(first, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Version 1: the app can use several phones. Everything from before belongs to the only phone there was.</summary>
@@ -124,8 +131,9 @@ public sealed class MessageStore : IDisposable
         lock (_lock)
         {
             var phones = GetPhones();
-            var known = phones.FirstOrDefault(p => p.Device == device)
-                ?? (isIPhone ? phones.FirstOrDefault(p => p.Device == "") : null); // older messages always came from an iPhone
+            var waiting = isIPhone ? phones.FirstOrDefault(p => p.Device == "") : null; // older messages always came from an iPhone
+            var known = phones.FirstOrDefault(p => p.Device == device) ?? waiting;
+            if (known is not null && waiting is not null && known != waiting) TakeOverFirst(known.Id); // seen to be an iPhone only now
             if (known is null)
             {
                 var id = Convert.ToInt32(Scalar("INSERT INTO phones(device, name, iphone, in_use) VALUES($device, $name, $iphone, 1) RETURNING id",
@@ -134,11 +142,41 @@ public sealed class MessageStore : IDisposable
                 if (_regions.Count > 0) SetRegion(id, _regions.MinBy(r => r.Key).Value);
                 return new(id, device, name, isIPhone, true);
             }
-            Execute("UPDATE phones SET device = $device, name = CASE WHEN device = '' THEN $name ELSE name END, in_use = 1 WHERE id = $id",
-                ("$device", device), ("$name", name), ("$id", known.Id));
+            if (!known.InUse) SetMeta($"imported:{known.Id}", "0"); // what arrived in the meantime is history, not news
+            Execute("UPDATE phones SET device = $device, name = CASE WHEN device = '' THEN $name ELSE name END, iphone = MAX(iphone, $iphone), in_use = 1 WHERE id = $id",
+                ("$device", device), ("$name", name), ("$iphone", isIPhone ? 1 : 0), ("$id", known.Id));
             return GetPhones().First(p => p.Id == known.Id);
         }
     }
+
+    /// <summary>Gives a phone everything that belongs to the first one, which then disappears.</summary>
+    private void TakeOverFirst(int phone)
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            // What both have is kept once. Two drafts to the same person become one, so no text is lost.
+            Execute("""
+                UPDATE OR IGNORE messages SET conversation = $id || ':' || person(conversation), dedupe = $id || ':' || person(dedupe) WHERE phone_of(conversation) = 1;
+                DELETE FROM messages WHERE phone_of(conversation) = 1;
+                INSERT INTO drafts SELECT $id || ':' || person(conversation), address, text FROM drafts WHERE phone_of(conversation) = 1
+                    ON CONFLICT(conversation) DO UPDATE SET text = excluded.text || char(10) || text;
+                DELETE FROM drafts WHERE phone_of(conversation) = 1;
+                UPDATE OR IGNORE pins SET conversation = $id || ':' || person(conversation) WHERE phone_of(conversation) = 1;
+                DELETE FROM pins WHERE phone_of(conversation) = 1;
+                UPDATE contacts SET phone = $id WHERE phone = 1 AND NOT EXISTS (SELECT 1 FROM contacts WHERE phone = $id);
+                DELETE FROM contacts WHERE phone = 1;
+                DELETE FROM meta WHERE key IN ('imported:1', 'contacts:1', 'region:1');
+                DELETE FROM phones WHERE id = 1;
+                """, ("$id", phone));
+            SetMeta("first", phone.ToString(CultureInfo.InvariantCulture));
+            transaction.Commit();
+            _first = phone;
+        }
+    }
+
+    /// <summary>The number a phone has now, as the first one can have been taken over by another.</summary>
+    public int Resolve(int phone) => phone == FirstPhone ? _first : phone;
 
     /// <summary>Keeps the phone's messages. What was waiting to be sent must not go out if the phone is used again later.</summary>
     public void StopUsingPhone(int id)
@@ -161,7 +199,11 @@ public sealed class MessageStore : IDisposable
     private string PersonFor(int phone, string address) => PhoneAddress.Normalize(address, _regions.GetValueOrDefault(phone));
 
     /// <summary>The conversation with an address on a phone.</summary>
-    public string KeyFor(int phone, string address) => $"{phone}:{PersonFor(phone, address)}";
+    public string KeyFor(int phone, string address)
+    {
+        phone = Resolve(phone);
+        return $"{phone}:{PersonFor(phone, address)}";
+    }
 
     // ---- Messages ----
 
@@ -273,8 +315,26 @@ public sealed class MessageStore : IDisposable
 
     public int CountUnread() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM messages WHERE unread = 1"));
 
-    public bool HasUnread(int phone) =>
-        Scalar("SELECT 1 FROM messages WHERE unread = 1 AND phone_of(conversation) = $phone LIMIT 1", ("$phone", phone)) is not null;
+    public IReadOnlyDictionary<int, int> CountUnreadByPhone()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT phone_of(conversation), COUNT(*) FROM messages WHERE unread = 1 GROUP BY 1");
+            using var r = c.ExecuteReader();
+            var counts = new Dictionary<int, int>();
+            while (r.Read()) counts[r.GetInt32(0)] = r.GetInt32(1);
+            return counts;
+        }
+    }
+
+    /// <summary>Something new enough that the user is likely to read it on the phone soon.</summary>
+    public bool HasRecentUnread(int phone) =>
+        Scalar("SELECT 1 FROM messages WHERE unread = 1 AND time > $since AND phone_of(conversation) = $phone LIMIT 1",
+            ("$phone", phone), ("$since", DateTimeOffset.Now.AddDays(-1).ToUnixTimeMilliseconds())) is not null;
+
+    /// <summary>The time of the oldest message that can still be read on the phone, or that the phone must be told is read here.</summary>
+    public DateTimeOffset? OldestToSettle(int phone) =>
+        Scalar("SELECT MIN(time) FROM messages WHERE (unread = 1 OR tell_phone = 1) AND phone_of(conversation) = $phone", ("$phone", phone)) is long time ? ToTime(time) : null;
 
     public void SaveDraft(int phone, string address, string text)
     {
@@ -389,13 +449,16 @@ public sealed class MessageStore : IDisposable
         }
     }
 
-    /// <summary>From all phones, as a person can be written to from another phone than the one that knows the name.</summary>
+    /// <summary>
+    /// From all phones, as a person can be written to from another phone than the one that knows the name.
+    /// Those numbers are given with their country, as the phones can be from different ones.
+    /// </summary>
     public IReadOnlyList<ContactEntry> FindContacts(string search, int phone, int max = 8)
     {
         lock (_lock)
         {
             using var c = Command("""
-                SELECT key, number, name FROM contacts
+                SELECT key, CASE WHEN phone = $phone OR key NOT LIKE '+%' THEN number ELSE key END, name FROM contacts
                 WHERE (contains_ci(name, $s) OR contains_ci(REPLACE(number, ' ', ''), REPLACE($s, ' ', '')) OR contains_ci(key, REPLACE($s, ' ', '')))
                   AND (phone = $phone OR NOT EXISTS (SELECT 1 FROM contacts own WHERE own.key = contacts.key AND own.phone = $phone))
                 GROUP BY key, name ORDER BY name COLLATE NOCASE LIMIT $max

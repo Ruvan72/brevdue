@@ -40,6 +40,7 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     {
         (Source, Phone) = (c, phone);
         Photo = PhotoOf(c.Key, c.Photo);
+        Time = c.Time is { } t ? Display.Time(t) : "";
     }
 
     public static ImageSource? PhotoOf(string key, byte[]? data)
@@ -64,7 +65,8 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     public static string InitialsOf(string title) => title.Any(char.IsLetter) ? title : "";
     public string InitialsName => InitialsOf(Source.Title);
     public ImageSource? Photo { get; }
-    public string Time => Source.Time is { } t ? Display.Time(t) : "";
+    /// <summary>As it was when the row was made, so it is seen to differ after midnight.</summary>
+    public string Time { get; }
     public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : Display.Text(Source.LastText)).ReplaceLineEndings(" ");
     public static string PinTextOf(bool pinned) => pinned ? "Frigør fra toppen" : "Fastgør øverst";
     public static string PinGlyphOf(bool pinned) => pinned ? "\uE77A" : "\uE718";
@@ -112,19 +114,34 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
 }
 
 /// <summary>One bubble in the thread. The first one of a day also shows which day it is.</summary>
-public sealed class MessageItem(StoredMessage message, StoredMessage? previous)
+/// <param name="canSend">False when the phone is not in use, so trying again is not offered.</param>
+public sealed partial class MessageItem(StoredMessage message, StoredMessage? previous, bool canSend) : INotifyPropertyChanged
 {
-    public string Day { get; } = message.Time.Date == previous?.Time.Date ? "" : Display.Day(message.Time);
+    public string Day { get; private set; } = message.Time.Date == previous?.Time.Date ? "" : Display.Day(message.Time);
     public Visibility DayVisibility => Day == "" ? Visibility.Collapsed : Visibility.Visible;
-    public StoredMessage Source { get; } = message;
+    public StoredMessage Source { get; private set; } = message;
     public long Id => Source.Id;
     public string Text => Display.Text(Source.Text);
     public HorizontalAlignment Side => Source.IsOutgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Brush Background => Resource(Source.IsOutgoing ? "AccentFillColorDefaultBrush" : "IncomingBubbleBrush");
     public Brush Foreground => Resource(Source.IsOutgoing ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
-    public bool CanRetry => Source.Status is MessageStatus.Failed or MessageStatus.Uncertain;
+    public bool CanRetry { get; private set; } = canSend && message.Status is MessageStatus.Failed or MessageStatus.Uncertain;
     public Visibility RetryVisibility => CanRetry ? Visibility.Visible : Visibility.Collapsed;
-    public string Info => Display.Time(Source.Time) + Source.Status switch
+    public string Info { get; private set; } = InfoOf(message);
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Shows a new status in the bubble that is there already. Replacing it would make it blink. Returns false if the text itself differs.</summary>
+    public bool Update(MessageItem newer)
+    {
+        if (newer.Source.Text != Source.Text || newer.Side != Side) return false;
+        var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry;
+        (Source, Info, Day, CanRetry) = (newer.Source, newer.Info, newer.Day, newer.CanRetry);
+        if (!changed) return true;
+        foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility) }) PropertyChanged?.Invoke(this, new(name));
+        return true;
+    }
+
+    private static string InfoOf(StoredMessage message) => Display.Time(message.Time) + message.Status switch
     {
         MessageStatus.Queued => " · Venter på forbindelse",
         MessageStatus.Sending => " · Sender...",
