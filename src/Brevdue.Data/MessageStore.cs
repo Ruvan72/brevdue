@@ -167,6 +167,7 @@ public sealed class MessageStore : IDisposable
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS phones(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, iphone INTEGER NOT NULL, in_use INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS groups(phone INTEGER NOT NULL, label TEXT NOT NULL, address TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS aliases(dedupe TEXT PRIMARY KEY, id INTEGER NOT NULL);
             """);
         // Added after the first version: 1 = read here, but the phone has not been told yet.
         if (Scalar("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'tell_phone'") is null)
@@ -180,6 +181,36 @@ public sealed class MessageStore : IDisposable
         foreach (var phone in GetPhones())
             if (GetMeta($"region:{phone.Id}") is { } region) _regions[phone.Id] = region;
         if (GetMeta("first") is { } first) _first = int.Parse(first, CultureInfo.InvariantCulture);
+        if (GetMeta("twins") is null) RemoveTwins();
+    }
+
+    /// <summary>Removes the second copies of received messages that came before <see cref="FindTwin"/> kept them out. Their keys are kept, so they are not added again.</summary>
+    private void RemoveTwins()
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            var kept = new Dictionary<string, List<StoredMessage>>();
+            foreach (var message in ReadMessages("WHERE status = 0 ORDER BY id"))
+            {
+                var phone = PhoneOf(message.Conversation);
+                if (!kept.TryGetValue(Plain(message.Text), out var same)) kept[Plain(message.Text)] = same = [];
+                var twin = same.FirstOrDefault(m => IsTwin(phone, m, message.Sender ?? message.Address, message.Time));
+                if (twin is null)
+                {
+                    same.Add(message);
+                    continue;
+                }
+                // Read on the phone in either place means read.
+                Execute("""
+                    INSERT INTO aliases SELECT dedupe, $twin FROM messages WHERE id = $id AND dedupe IS NOT NULL ON CONFLICT(dedupe) DO NOTHING;
+                    UPDATE messages SET unread = 0 WHERE id = $twin AND (SELECT unread FROM messages WHERE id = $id) = 0;
+                    DELETE FROM messages WHERE id = $id;
+                    """, ("$twin", twin.Id), ("$id", message.Id));
+            }
+            SetMeta("twins", "removed");
+            transaction.Commit();
+        }
     }
 
     /// <summary>Version 1: the app can use several phones. Everything from before belongs to the only phone there was.</summary>
@@ -264,6 +295,8 @@ public sealed class MessageStore : IDisposable
             Execute("""
                 UPDATE OR IGNORE messages SET conversation = $id || ':' || person(conversation), dedupe = $id || ':' || person(dedupe) WHERE phone_of(conversation) = 1;
                 DELETE FROM messages WHERE phone_of(conversation) = 1;
+                UPDATE OR IGNORE aliases SET dedupe = $id || ':' || person(dedupe) WHERE phone_of(dedupe) = 1;
+                DELETE FROM aliases WHERE phone_of(dedupe) = 1;
                 INSERT INTO drafts SELECT $id || ':' || person(conversation), address, text FROM drafts WHERE phone_of(conversation) = 1
                     ON CONFLICT(conversation) DO UPDATE SET text = excluded.text || char(10) || text;
                 DELETE FROM drafts WHERE phone_of(conversation) = 1;
@@ -304,6 +337,7 @@ public sealed class MessageStore : IDisposable
                 SetMeta("nextphone", Convert.ToString(Scalar("SELECT MAX((SELECT MAX(id) + 1 FROM phones), COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'nextphone'), 1))"), CultureInfo.InvariantCulture)!);
                 Execute("""
                     DELETE FROM messages WHERE phone_of(conversation) = $id;
+                    DELETE FROM aliases WHERE phone_of(dedupe) = $id;
                     DELETE FROM drafts WHERE phone_of(conversation) = $id;
                     DELETE FROM pins WHERE phone_of(conversation) = $id;
                     DELETE FROM contacts WHERE phone = $id;
@@ -358,6 +392,13 @@ public sealed class MessageStore : IDisposable
     {
         lock (_lock)
         {
+            if (IsKnown(dedupe)) return null;
+            if (FindTwin(phone, sender ?? address, text, time) is { } twin)
+            {
+                Execute("INSERT INTO aliases VALUES($dedupe, $id) ON CONFLICT(dedupe) DO NOTHING", ("$dedupe", dedupe), ("$id", twin.Id));
+                if (isRead) Execute("UPDATE messages SET unread = 0 WHERE id = $id", ("$id", twin.Id));
+                return null;
+            }
             var key = KeyFor(phone, address);
             using var c = Command("""
                 INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe, sender)
@@ -369,12 +410,30 @@ public sealed class MessageStore : IDisposable
     }
 
     /// <summary>
+    /// An iPhone can list a received message twice, a few seconds apart and with the number instead of the name, so its key differs.
+    /// The same text from the same person this close in time is taken to be the same message.
+    /// </summary>
+    private StoredMessage? FindTwin(int phone, string from, string text, DateTimeOffset time)
+    {
+        phone = Resolve(phone);
+        return ReadMessages("WHERE status = 0 AND phone_of(conversation) = $phone AND time BETWEEN $from AND $to ORDER BY id",
+                ("$phone", phone), ("$from", (time - TwinWithin).ToUnixTimeMilliseconds()), ("$to", (time + TwinWithin).ToUnixTimeMilliseconds()))
+            .FirstOrDefault(m => Plain(m.Text) == Plain(text) && IsTwin(phone, m, from, time));
+    }
+
+    private static readonly TimeSpan TwinWithin = TimeSpan.FromMinutes(1);
+
+    private bool IsTwin(int phone, StoredMessage message, string from, DateTimeOffset time) =>
+        PhoneOf(message.Conversation) == phone && (message.Time - time).Duration() <= TwinWithin && KeyFor(phone, message.Sender ?? message.Address) == KeyFor(phone, from);
+
+    private static string Plain(string text) => text.ReplaceLineEndings("\n").Trim();
+
+    /// <summary>
     /// Adds a message from the phone's list of sent messages. A message sent from the PC is also in that list,
     /// so it is recognised by its text and time, which also settles whether an uncertain one went out.
     /// </summary>
     public void AddSent(int phone, string address, string? name, string text, DateTimeOffset time, string dedupe)
     {
-        static string Plain(string s) => s.ReplaceLineEndings("\n").Trim();
         lock (_lock)
         {
             var key = KeyFor(phone, address);
@@ -395,7 +454,8 @@ public sealed class MessageStore : IDisposable
         lock (_lock) return ReadMessages("WHERE dedupe = $d", ("$d", dedupe)).FirstOrDefault();
     }
 
-    public bool IsKnown(string dedupe) => Scalar("SELECT 1 FROM messages WHERE dedupe = $d", ("$d", dedupe)) is not null;
+    /// <summary>Also a second copy of a message that was left out.</summary>
+    public bool IsKnown(string dedupe) => Scalar("SELECT 1 FROM messages WHERE dedupe = $d UNION ALL SELECT 1 FROM aliases WHERE dedupe = $d", ("$d", dedupe)) is not null;
 
     /// <summary>Queues a message and removes its draft in one transaction, so the text always exists in one of the places.</summary>
     public StoredMessage Queue(int phone, string address, string text)
@@ -469,7 +529,7 @@ public sealed class MessageStore : IDisposable
 
     /// <summary>Marks one message as read after it was read on the phone. Returns true if it was unread here.</summary>
     public bool MarkReadOnPhone(string dedupe) =>
-        Scalar("UPDATE messages SET unread = 0 WHERE dedupe = $d AND unread = 1 RETURNING id", ("$d", dedupe)) is not null;
+        Scalar("UPDATE messages SET unread = 0 WHERE (dedupe = $d OR id IN (SELECT id FROM aliases WHERE dedupe = $d)) AND unread = 1 RETURNING id", ("$d", dedupe)) is not null;
 
     public int CountUnread() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM messages WHERE unread = 1"));
 
