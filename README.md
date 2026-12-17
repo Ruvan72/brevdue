@@ -2,7 +2,9 @@
 
 Read and send your phone's messages from a Windows PC over Bluetooth. Works with iPhone and Android, also several phones at the same time. No Mac, no cloud service and no app on the phone.
 
-![The iPhoneLink window with a list of conversations on the left and an open conversation on the right](docs/images/conversation.png)
+> **Your messages stay on your own PC.** Messages, SMS, contacts and drafts are stored only on your own PC, encrypted, and only your Windows user can open them. There is no account, no cloud, no analytics and no tracking. The app only goes on the internet to ask GitHub whether there is a new version of the app, and to download it. [More about privacy](#privacy).
+
+![The iPhoneLink window: switching between two phones, writing to a group chat and searching for a message](docs/images/demo.gif)
 
 *Demo mode with invented data. The app's interface is in Danish.*
 
@@ -106,13 +108,17 @@ Phone Link can also break the pairing, so the phone looks paired but cannot be r
 
 ## Privacy
 
-Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key. The app talks to the phone directly over Bluetooth and sends your data to no server.
+All your data is private and stays on your own PC:
+
+- **Stored only on your PC.** Messages, SMS, contacts and drafts are kept in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user.
+- **Straight from the phone.** The app talks to the phone directly over Bluetooth. Nothing passes through a server, and there is no account, cloud service, analytics or tracking.
+- **The only request to the internet is about updates.** Once a day, the installed app asks GitHub whether there is a new version, and downloads it if there is. The request says nothing about you or your messages. It only contains what any web request does, such as your IP address. The app skips it on a metered connection, and a version you build yourself never asks.
+
+The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key.
 
 Windows notifications show the sender and the text of a new message. Windows keeps them in its own notification history, outside the encrypted database, and may show them on the lock screen. You can change this under **Settings > System > Notifications > iPhoneLink**.
 
 `errors.log` in the same folder only holds the type and place of an error, never names, numbers or message text.
-
-Once a day, the installed app asks GitHub whether there is a new version. It only sends what any web request does, such as your IP address. It does not do this on a metered connection.
 
 ## Authors
 

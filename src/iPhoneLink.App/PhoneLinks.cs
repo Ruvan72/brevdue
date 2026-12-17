@@ -128,9 +128,19 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         sync.ContactsChanged += _ => Changed?.Invoke();
         sync.GroupsChanged += () => Changed?.Invoke();
         sync.DataChanged += () => DataChanged?.Invoke();
+        if (demo) sync.DataChanged += () => _ = DeliverInDemoAsync(phone.Id);
         sync.MessageArrived += message => MessageArrived?.Invoke(link, message);
         _all = [.. _all.Append(link).OrderBy(l => l.Id)];
         if (!demo) link.Start(after: _stopped.GetValueOrDefault(phone.Id, Task.CompletedTask));
+    }
+
+    /// <summary>In demo mode there is no phone, so a message that is written is shown as delivered a moment later.</summary>
+    private async Task DeliverInDemoAsync(int phone)
+    {
+        await Task.Delay(1200);
+        if (store.NextQueued(phone) is not { } message) return;
+        store.SetStatus(message.Id, MessageStatus.Sent);
+        DataChanged?.Invoke();
     }
 
     /// <summary>
