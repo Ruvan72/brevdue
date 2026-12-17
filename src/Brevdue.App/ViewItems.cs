@@ -14,6 +14,10 @@ public static partial class Display
     /// <summary>The phone replaces media with a fixed text, because it does not share the content. An MMS can also have text of its own.</summary>
     public static string Text(string text) => AttachmentText().Replace(text, _ => Strings.Get("Display.Attachment")); // as is: a $ in a translation is not a substitution
 
+    /// <summary>A reaction is short in the list of conversations: its emoji and the text it is about. Taking one away is told in words.</summary>
+    public static string Preview(string text) =>
+        Reactions.Parse(text) is { Emoji: { } emoji } reaction ? Strings.Format("Display.Reaction", emoji, Text(reaction.Quoted)) : Text(text);
+
     /// <summary>A sender the phone does not name is stored as <see cref="SyncService.UnknownSender"/>, and shown in the user's language.</summary>
     public static string Address(string address) => address == SyncService.UnknownSender ? Strings.Get("Display.UnknownSender") : address;
 
@@ -70,7 +74,7 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     public ImageSource? Photo { get; }
     /// <summary>As it was when the row was made, so it is seen to differ after midnight.</summary>
     public string Time { get; }
-    public string Preview => (Source.Draft != "" ? Strings.Format("ConversationItem.Draft", Source.Draft) : LastSender + Display.Text(Source.LastText)).ReplaceLineEndings(" ");
+    public string Preview => (Source.Draft != "" ? Strings.Format("ConversationItem.Draft", Source.Draft) : LastSender + Display.Preview(Source.LastText)).ReplaceLineEndings(" ");
     /// <summary>The first name is enough to tell who wrote last in a group.</summary>
     private string LastSender => Source.LastSender == "" ? "" : FirstNameOf(Display.Address(Source.LastSender)) + ": ";
     private static string FirstNameOf(string sender) => sender.Any(char.IsLetter) ? sender.Split(' ')[0] : sender;

@@ -206,6 +206,7 @@
   "MembersDialog.TooMany": "The iPhone shows only {0} people besides you. Remove {1}.",
 
   "Display.Attachment": "📷 Picture or file. Open it on the phone",
+  "Display.Reaction": "{0} “{1}”",
   "Display.UnknownSender": "Unknown",
   "Display.TimeToday": "HH:mm",
   "Display.TimeThisWeek": "ddd HH:mm",

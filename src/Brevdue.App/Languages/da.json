@@ -205,6 +205,7 @@
   "MembersDialog.TooMany": "iPhonen viser kun {0} andre end dig. Fjern {1}.",
 
   "Display.Attachment": "📷 Billede eller fil. Åbn på telefonen",
+  "Display.Reaction": "{0} “{1}”",
   "Display.UnknownSender": "Ukendt",
   "Display.TimeToday": "HH:mm",
   "Display.TimeThisWeek": "ddd HH:mm",
