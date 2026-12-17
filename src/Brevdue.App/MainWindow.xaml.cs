@@ -522,33 +522,36 @@ public sealed partial class MainWindow : Window
     private static readonly string[] QuickReactions = ["❤️", "👍", "👎", "😂", "‼️", "❓"];
 
     /// <summary>
-    /// A right-click on a message from someone else offers reactions, sent as a text that phones understand as one, and copying.
-    /// Otherwise the text's own menu opens.
+    /// The menu of a message, from a right-click or the menu key. A message from someone else can be reacted to, sent as a text that
+    /// phones understand as a reaction. It takes the place of the text's own menu, so it also copies.
     /// </summary>
-    private void Bubble_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
+    private void MessageMenu_Opening(object sender, object e)
     {
-        if (e.Handled || sender is not FrameworkElement { DataContext: MessageItem message } target || !CanReactTo(message)) return;
-        e.Handled = true;
+        if (sender is not Flyout { Target: FrameworkElement { DataContext: MessageItem message } target } flyout) return;
         var text = target as TextBlock ?? (target as Border)?.Child as TextBlock;
-        var flyout = new Flyout();
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        foreach (var emoji in QuickReactions)
+        var panel = new StackPanel { Spacing = 4 };
+        if (CanReactTo(message))
         {
-            var given = emoji == message.OwnReaction; // chosen again, it is taken away
-            var button = new Button
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+            foreach (var emoji in QuickReactions)
             {
-                Content = emoji, FontSize = 20, Padding = new Thickness(8, 4, 8, 4),
-                Style = (Style)Application.Current.Resources[given ? "AccentButtonStyle" : "QuietButton"]
-            };
-            var name = Strings.Format(given ? "MainWindow.Unreact" : "MainWindow.React", emoji);
-            AutomationProperties.SetName(button, name);
-            ToolTipService.SetToolTip(button, name);
-            button.Click += (_, _) =>
-            {
-                flyout.Hide();
-                React(message, emoji);
-            };
-            row.Children.Add(button);
+                var given = emoji == message.OwnReaction; // chosen again, it is taken away
+                var button = new Button
+                {
+                    Content = emoji, FontSize = 20, Padding = new Thickness(8, 4, 8, 4), IsEnabled = IsConnected,
+                    Style = (Style)Application.Current.Resources[given ? "AccentButtonStyle" : "QuietButton"]
+                };
+                var name = Strings.Format(given ? "MainWindow.Unreact" : "MainWindow.React", emoji);
+                AutomationProperties.SetName(button, name);
+                ToolTipService.SetToolTip(button, name);
+                button.Click += (_, _) =>
+                {
+                    flyout.Hide();
+                    React(message, emoji);
+                };
+                row.Children.Add(button);
+            }
+            panel.Children.Add(row);
         }
         var copy = new Button { Content = Strings.Get("MainWindow.CopyText"), Style = (Style)Application.Current.Resources["QuietButton"], HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         copy.Click += (_, _) =>
@@ -558,18 +561,18 @@ public sealed partial class MainWindow : Window
             data.SetText(text is { SelectedText.Length: > 0 } ? text.SelectedText : message.Text);
             Clipboard.SetContent(data);
         };
-        flyout.Content = new StackPanel { Spacing = 4, Children = { row, copy } };
-        flyout.ShowAt(target, e.TryGetPosition(target, out var point) ? new FlyoutShowOptions { Position = point } : new FlyoutShowOptions());
+        panel.Children.Add(copy);
+        flyout.Content = panel;
     }
 
-    /// <summary>Only a text from someone else, in a conversation that can be written to now. A picture cannot be quoted.</summary>
+    /// <summary>Only a text from someone else, in a conversation that can be written to. A picture cannot be quoted.</summary>
     private bool CanReactTo(MessageItem message) =>
-        !message.Source.IsOutgoing && IsConnected && PhoneAddress.CanReply(_address!) && !GroupAddress.IsUnknown(_address!)
+        !message.Source.IsOutgoing && _address is not null && PhoneAddress.CanReply(_address) && !GroupAddress.IsUnknown(_address)
         && message.Source.Text.Trim() != "" && Display.Text(message.Source.Text) == message.Source.Text;
 
     private void React(MessageItem message, string emoji)
     {
-        if (!CanReactTo(message)) return;
+        if (!CanReactTo(message) || !IsConnected) return;
         var text = Strings.Format(emoji == message.OwnReaction ? "Reaction.Remove" : "Reaction.Add", emoji, Reactions.Quote(message.Source.Text));
         _links.Find(_phone)!.Sync.Send(_address!, text);
     }
