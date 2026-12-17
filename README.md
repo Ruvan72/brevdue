@@ -6,7 +6,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 
 *Demo mode with invented data. The app's interface is in Danish.*
 
-> **Status:** in development. Messages can be sent and received with a real iPhone and a real Android phone, but there is no public download yet, and some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
+> **Status:** early versions. Messages can be sent and received with a real iPhone and a real Android phone, but some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
 
 ## Features
 
@@ -50,13 +50,15 @@ You need:
 
 ### 1. Install or run the app
 
-To make a setup program, build it with:
+Download `iPhoneLink-<version>-setup.exe` from the [latest release](https://github.com/Ruvan72/windows-phone-connect-releases/releases/latest) and run it. It installs for the current user, does not need administrator rights and updates itself. The program is not signed yet, so Windows may warn about an unknown publisher: choose **More info** and **Run anyway**.
+
+To make a setup program yourself, build it with:
 
 ```powershell
 dotnet publish src/iPhoneLink.App -c Release -p:Installer=true
 ```
 
-It is saved as `artifacts/iPhoneLink-<version>-setup.exe`. It contains everything the app needs, so it also works on a PC without .NET. It installs for the current user and does not need administrator rights. The program is not signed yet, so Windows may warn about an unknown publisher.
+It is saved as `artifacts/iPhoneLink-<version>-setup.exe`. It contains everything the app needs, so it also works on a PC without .NET. A version you build yourself does not update itself.
 
 The app can start in the tray when you sign in to Windows. Choose this during setup, in the setup guide or in the tray icon's menu.
 
@@ -106,11 +108,19 @@ Phone Link can also break the pairing, so the phone looks paired but cannot be r
 
 Messages, contacts and drafts are stored only on your PC, in an encrypted database in `%LOCALAPPDATA%\iPhoneLink`. The key is protected by Windows and can only be unlocked by your Windows user. The first time a version with support for several phones starts, it saves a copy of the old database in the same folder as `messages-backup.db`. The copy is encrypted with the same key. The app talks to the phone directly over Bluetooth and sends your data to no server.
 
+Windows notifications show the sender and the text of a new message. Windows keeps them in its own notification history, outside the encrypted database, and may show them on the lock screen. You can change this under **Settings > System > Notifications > iPhoneLink**.
+
+`errors.log` in the same folder only holds the type and place of an error, never names, numbers or message text.
+
 Once a day, the installed app asks GitHub whether there is a new version. It only sends what any web request does, such as your IP address. It does not do this on a metered connection.
 
 ## Authors
 
 Ruvan Fernando and Claude (Anthropic).
+
+## License
+
+[MIT](LICENSE). iPhone is a trademark of Apple Inc. This project is not affiliated with Apple, Google or Microsoft.
 
 ## Development
 
@@ -128,6 +138,8 @@ The version number is set in `Directory.Build.props`. The app shows it, with the
 The script builds the setup program, signs it and publishes it in the public repository [windows-phone-connect-releases](https://github.com/Ruvan72/windows-phone-connect-releases), which holds no source code. Installed copies fetch it within a day.
 
 The app only installs versions signed with the private key in `%USERPROFILE%\.iphonelink\update-key.txt`. Keep a copy of that file in a safe place, and never share it. Without it, installed copies can never be updated again.
+
+The script builds the repository and the public key into the app with `-p:UpdateRepository` and `-p:UpdateKey`. A build without them never updates itself. To publish versions of your own copy, make a key with `.\installer\release.ps1 -CreateKey`, and pass your releases repository with `-Repository owner/name`.
 
 Close iPhoneLink before building, because a running app locks its own files.
 

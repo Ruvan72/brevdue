@@ -116,14 +116,21 @@ public partial class App : Application
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>The database key is random and can only be unlocked by this Windows user.</summary>
+    /// <summary>
+    /// The database key is random and can only be unlocked by this Windows user.
+    /// A new one is only made for a new database: one made for an existing database could never open it.
+    /// </summary>
     private static string LoadKey()
     {
         var path = Path.Combine(Folder, "key.bin");
         if (File.Exists(path))
             return Convert.ToHexString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser));
+        if (File.Exists(Path.Combine(Folder, "messages.db")))
+            throw new InvalidOperationException($"Nøglen til dine beskeder mangler, så de kan ikke åbnes. Læg en kopi af key.bin tilbage i mappen, eller slet messages.db for at begynde forfra:\n{Folder}");
         var key = RandomNumberGenerator.GetBytes(32);
-        File.WriteAllBytes(path, ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+        // Written in full before it gets its name, so a crash cannot leave half a key.
+        File.WriteAllBytes(path + ".new", ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+        File.Move(path + ".new", path, overwrite: true);
         return Convert.ToHexString(key);
     }
 
@@ -131,7 +138,7 @@ public partial class App : Application
     {
         // Type and location only: exception texts could contain message content.
         try { File.AppendAllText(Path.Combine(Folder, "errors.log"), $"{DateTime.Now:s} {e.GetType().FullName} 0x{e.HResult:X8}{(e is Microsoft.Data.Sqlite.SqliteException s ? $" SQLite {s.SqliteExtendedErrorCode}" : "")}\n{e.StackTrace}\n\n"); }
-        catch (IOException) { }
+        catch (Exception) { } // the log must never be the reason the app closes, for example when the antivirus program blocks the file
     }
 
     [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]

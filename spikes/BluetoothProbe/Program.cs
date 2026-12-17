@@ -106,7 +106,7 @@ async Task<MapClient> OpenMap()
 async Task Devices()
 {
     foreach (var d in await PhoneConnector.GetPairedAsync())
-        Console.WriteLine($"{(d.IsPhone ? "TELEFON" : "andet  ")}  {(d.IsConnected ? "forbundet     " : "ikke forbundet")}  {d.Name}");
+        Console.WriteLine($"{(d.IsPhone ? "TELEFON" : "andet  ")}  {(d.IsConnected ? "forbundet     " : "ikke forbundet")}  {Mask(d.Name)}");
 }
 
 async Task Discover()
@@ -216,7 +216,7 @@ async Task Listen()
 
 async Task Ancs()
 {
-    using var client = await AncsClient.FindAsync(null, s => Console.WriteLine($"BLE: {s}"));
+    using var client = await AncsClient.FindAsync(null, (name, found) => Console.WriteLine($"BLE: {Mask(name)}: {found}"));
     if (client is null) { Console.WriteLine("ANCS: ikke tilgængelig på nogen parret BLE-enhed."); return; }
     Console.WriteLine("ANCS: lytter");
     await client.RunAsync(n => Console.WriteLine(

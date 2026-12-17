@@ -888,7 +888,7 @@ public sealed partial class MainWindow : Window
             {
                 UpdateResult.Ready => $"Version {_updater.ReadyVersion} er hentet. Luk dette vindue, og tryk på Genstart nu.",
                 UpdateResult.Newest => "Du har den nyeste version.",
-                UpdateResult.NotInstalled => "Denne udgave er ikke installeret og kan derfor ikke opdatere sig selv.",
+                UpdateResult.NotInstalled => "Denne udgave kan ikke opdatere sig selv. Det kan kun de udgaver, der er installeret fra den officielle side.",
                 _ => "Kunne ikke hente en ny version lige nu. Prøv igen senere."
             };
             check.IsEnabled = true;

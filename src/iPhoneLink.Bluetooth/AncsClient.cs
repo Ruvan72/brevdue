@@ -26,7 +26,8 @@ public sealed class AncsClient : IDisposable
     /// A phone is paired twice, for Bluetooth and Bluetooth LE, with the same address.
     /// </summary>
     /// <param name="deviceId">The phone's id for ordinary Bluetooth, or null for any phone.</param>
-    public static async Task<AncsClient?> FindAsync(string? deviceId, Action<string>? log = null, CancellationToken ct = default)
+    /// <param name="log">Gets each device's name apart from what was found, so the name can be hidden.</param>
+    public static async Task<AncsClient?> FindAsync(string? deviceId, Action<string, string>? log = null, CancellationToken ct = default)
     {
         foreach (var info in await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)).AsTask(ct))
         {
@@ -40,7 +41,7 @@ public sealed class AncsClient : IDisposable
                 if (deviceId is not null) session.MaintainConnection = true; // otherwise Windows does not connect until something is asked
                 if (deviceId is not null) await WaitForConnectionAsync(device, ct);
                 var result = await device.GetGattServicesForUuidAsync(AncsIds.Service, BluetoothCacheMode.Uncached).AsTask(ct);
-                log?.Invoke($"{info.Name}: {result.Status}, ANCS {(result.Services.Count > 0 ? "found" : "not found")}");
+                log?.Invoke(info.Name, $"{result.Status}, ANCS {(result.Services.Count > 0 ? "found" : "not found")}");
                 if (result.Services.Count > 0)
                 {
                     var client = new AncsClient(device, session, result.Services[0]);

@@ -39,6 +39,12 @@
     <PackageReference Include="Tools.InnoSetup" Version="7.1.1" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
 
+  <!-- Set by installer/release.ps1. Without them, the app never updates itself. -->
+  <ItemGroup Condition="'$(UpdateRepository)' != ''">
+    <AssemblyMetadata Include="UpdateRepository" Value="$(UpdateRepository)" />
+    <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
+  </ItemGroup>
+
   <!-- Files from an earlier version must not end up in the installer. -->
   <Target Name="CleanInstallerFiles" BeforeTargets="PrepareForPublish" Condition="'$(Installer)' == 'true'">
     <RemoveDir Directories="$(MSBuildProjectDirectory)\..\..\artifacts\publish" />

@@ -12,6 +12,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Core
 
+# The app gets it as a SubjectPublicKeyInfo: the last 64 bytes of the public blob are the point, and in front of it goes the fixed header of a P-256 key.
+function Get-PublicKey($key) {
+    $point = $key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob) | Select-Object -Last 64
+    $header = [Convert]::FromBase64String('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE')
+    [Convert]::ToBase64String([byte[]]($header + $point))
+}
+
 if ($CreateKey) {
     if (Test-Path $KeyFile) { throw "There is a key already: $KeyFile" }
     $parameters = New-Object Security.Cryptography.CngKeyCreationParameters
@@ -19,10 +26,7 @@ if ($CreateKey) {
     $key = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, $null, $parameters)
     New-Item -ItemType Directory -Force (Split-Path $KeyFile) | Out-Null
     [IO.File]::WriteAllText($KeyFile, [Convert]::ToBase64String($key.Export([Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)))
-    # The last 64 bytes of the public blob are the point; in front of it goes the fixed header of a P-256 key.
-    $point = $key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob) | Select-Object -Last 64
-    $header = [Convert]::FromBase64String('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE')
-    "Public key for Updater.cs: " + [Convert]::ToBase64String([byte[]]($header + $point))
+    "Made $KeyFile"
     return
 }
 
@@ -36,13 +40,16 @@ if (-not $OutputOnly) {
     if ($published | Where-Object { [version]$_.TrimStart('v') -ge [version]$version }) { throw "Version $version or a newer one is published already. Raise the number in Directory.Build.props." }
 }
 
-dotnet publish "$root\src\iPhoneLink.App" -c Release -p:Installer=true
+$blob = [Convert]::FromBase64String([IO.File]::ReadAllText($KeyFile).Trim())
+$key = [Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
+
+# The repository and the public key go into the app, so that it fetches from there and only trusts versions signed with this key.
+dotnet publish "$root\src\iPhoneLink.App" -c Release -p:Installer=true "-p:UpdateRepository=$Repository" "-p:UpdateKey=$(Get-PublicKey $key)"
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $setup = "$root\artifacts\iPhoneLink-$version-setup.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
 
-$blob = [Convert]::FromBase64String([IO.File]::ReadAllText($KeyFile).Trim())
-$signer = New-Object Security.Cryptography.ECDsaCng ([Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob))
+$signer = New-Object Security.Cryptography.ECDsaCng $key
 $signer.HashAlgorithm = [Security.Cryptography.CngAlgorithm]::Sha256
 $signature = [Convert]::ToBase64String($signer.SignData([Text.Encoding]::UTF8.GetBytes("iPhoneLink $version $hash")))
 $info = "$root\artifacts\update.json"

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,15 +12,13 @@ namespace iPhoneLink.App;
 /// <summary>Says which version is the newest. Made and signed by installer/release.ps1.</summary>
 internal sealed record UpdateInfo(string Version, string Sha256, string Signature)
 {
-    /// <summary>Only the key that belongs to this one can sign, so a page or connection in the wrong hands cannot make the app install something else.</summary>
-    private const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2HrmE0mDhO9veR+F4qMRTFOl5c8/S1/0Szx+deBZOaFhNAwgxmk2jDyC19NRxEJIk8JVKbFey+dj5hKk43nkSQ==";
-
     public bool IsGenuine()
     {
+        if (Updater.PublicKey is null) return false;
         try
         {
             using var key = ECDsa.Create();
-            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
+            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(Updater.PublicKey), out _);
             return key.VerifyData(Encoding.UTF8.GetBytes($"iPhoneLink {Version} {Sha256}"), Convert.FromBase64String(Signature), HashAlgorithmName.SHA256);
         }
         catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
@@ -32,10 +31,17 @@ internal sealed partial class UpdateJson : JsonSerializerContext;
 
 internal enum UpdateResult { Newest, Ready, NoContact, NotInstalled }
 
-/// <summary>Fetches new versions in the background. Nothing is installed until the app closes or the user asks for it.</summary>
+/// <summary>
+/// Fetches new versions in the background. Nothing is installed until the app closes or the user asks for it.
+/// Only a version built by installer/release.ps1 knows where to look and which key to trust, so a copy built by someone else never replaces itself.
+/// </summary>
 internal sealed class Updater(string folder) : IDisposable
 {
-    private const string Releases = "https://github.com/Ruvan72/windows-phone-connect-releases/releases";
+    /// <summary>The GitHub repository the versions are published in, such as "owner/name".</summary>
+    private static readonly string? Repository = Setting("UpdateRepository");
+    /// <summary>Only the key that belongs to this one can sign, so a page or connection in the wrong hands cannot make the app install something else.</summary>
+    internal static readonly string? PublicKey = Setting("UpdateKey");
+    private static readonly string Releases = $"https://github.com/{Repository}/releases";
     private const long MaxSize = 500_000_000;
     private static readonly TimeSpan FirstCheck = TimeSpan.FromSeconds(30), CheckInterval = TimeSpan.FromDays(1), TryAgainAfter = TimeSpan.FromHours(1);
     private static readonly Version Current = typeof(Updater).Assembly.GetName().Version!;
@@ -46,7 +52,11 @@ internal sealed class Updater(string folder) : IDisposable
     private volatile UpdateInfo? _ready;
 
     /// <summary>A copy that was built or unpacked by hand cannot be replaced by the setup program.</summary>
-    private static bool IsInstalled => Directory.EnumerateFiles(AppContext.BaseDirectory, "unins*.exe").Any(); // can also be unins001
+    private static bool IsInstalled => Repository is not null && PublicKey is not null
+        && Directory.EnumerateFiles(AppContext.BaseDirectory, "unins*.exe").Any(); // can also be unins001
+
+    private static string? Setting(string name) =>
+        typeof(Updater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == name)?.Value is { Length: > 0 } value ? value : null;
 
     /// <summary>The version that is fetched and can be installed, such as "0.2.0".</summary>
     public string? ReadyVersion => _ready?.Version;
