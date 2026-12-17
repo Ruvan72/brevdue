@@ -52,6 +52,9 @@ public sealed partial class MainWindow : Window
     private double _widthBeforeDrag;
     private Border? _visiblePin;
     private int _refreshPending, _unread;
+    private readonly Lock _draftLock = new(), _draftWrite = new();
+    private (int Phone, string Address, string Text)? _pendingDraft;
+    private bool _writingDrafts;
     private WindowPlacement? _placement;
     private readonly DispatcherTimer _savePlacement = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
@@ -150,7 +153,7 @@ public sealed partial class MainWindow : Window
         _links.MessageArrived += (link, message) => DispatcherQueue.TryEnqueue(() => Notify(link, message));
         if (!demo) RegisterNotifications();
 
-        Root.Loaded += (_, _) => OfferSetup();
+        Root.Loaded += (_, _) => { ConversationList.Focus(FocusState.Programmatic); OfferSetup(); }; // not the first button in the header
         ShowState();
         Refresh();
         if (demo && _conversations.Count > 0) OpenConversation(_conversations[0].Source);
@@ -649,13 +652,53 @@ public sealed partial class MainWindow : Window
             : _store.GetPhones().Any(p => p.Id == _phone && p.InUse) ? Strings.Get("MainWindow.WriteWhenFound") : Strings.Get("MainWindow.PhoneNotInUse");
     }
 
+    /// <summary>Writes the draft at once, after any keystroke that is still on its way to the database.</summary>
     private void SaveDraft()
     {
-        if (_address is not null) _store.SaveDraft(_phone, _address, Composer.Text.Replace('\r', '\n'));
+        lock (_draftWrite)
+        {
+            WritePendingDraft();
+            if (_address is not null) _store.SaveDraft(_phone, _address, Composer.Text.Replace('\r', '\n'));
+        }
     }
 
     // Saved at every keystroke, so neither a lost link nor a crash can cost the user any text.
-    private void Composer_TextChanged(object sender, TextChangedEventArgs e) => SaveDraft();
+    // Written on another thread, so typing never waits while the phones are using the database.
+    private void Composer_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_address is null) return;
+        lock (_draftLock)
+        {
+            _pendingDraft = (_phone, _address, Composer.Text.Replace('\r', '\n'));
+            if (_writingDrafts) return;
+            _writingDrafts = true;
+        }
+        _ = Task.Run(WriteDrafts);
+    }
+
+    private void WriteDrafts()
+    {
+        while (true)
+            lock (_draftWrite)
+            {
+                lock (_draftLock)
+                    if (_pendingDraft is null)
+                    {
+                        _writingDrafts = false;
+                        return;
+                    }
+                try { WritePendingDraft(); }
+                catch (Exception e) { App.LogError(e); } // the next keystroke tries again, and the window saves it when it closes
+            }
+    }
+
+    /// <summary>Only called while _draftWrite is held, so an older text is never written after a newer one.</summary>
+    private void WritePendingDraft()
+    {
+        (int Phone, string Address, string Text)? draft;
+        lock (_draftLock) (draft, _pendingDraft) = (_pendingDraft, null);
+        if (draft is { } d) _store.SaveDraft(d.Phone, d.Address, d.Text);
+    }
 
     private void Composer_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -673,6 +716,7 @@ public sealed partial class MainWindow : Window
         if (!IsConnected || _address is null || text.Length == 0 || !PhoneAddress.CanReply(_address)) return;
         _links.Find(_phone)!.Sync.Send(_address, text); // stored before the field is cleared
         Composer.Text = "";
+        SaveDraft(); // at once, so the text cannot come back as a draft
     }
 
     private void Retry_Click(object sender, RoutedEventArgs e)
@@ -861,6 +905,9 @@ public sealed partial class MainWindow : Window
             dialog.XamlRoot = Root.XamlRoot;
             dialog.Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"]; // not found by itself
             await dialog.ShowAsync();
+            // Otherwise the button that opened the dialog gets focus back, with a frame around it.
+            if (Composer.IsEnabled) Composer.Focus(FocusState.Programmatic);
+            else ConversationList.Focus(FocusState.Programmatic);
         }
         finally { _dialogOpen = false; }
     }
