@@ -25,6 +25,7 @@ internal static class DemoData
         In(home, "+4533333333", "Skal vi tage den på torsdag?", 300);
         In(home, "+4522222222", "Hej! Er du på vej?", 30);
         store.SetStatus(store.Queue(home, "+4522222222", "Ja, jeg er der om 10 minutter 👍").Id, MessageStatus.Sent);
+        In(home, "+4522222222", "Føjede et hjerte til “Ja, jeg er der om 10 minutter 👍”", -1); // shown on the message
         In(home, "+4522222222", "Super. Se lige det her:", -1, read: false);
         In(home, "+4522222222", "Attachment: 1 Image", -2, read: false);
         store.SetStatus(store.Queue(home, "+4533333333", "Torsdag passer fint").Id, MessageStatus.Uncertain);

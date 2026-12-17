@@ -332,6 +332,12 @@
                                 <Border Background="{x:Bind Background}" CornerRadius="14" Padding="14,7,14,9" HorizontalAlignment="{x:Bind Side}">
                                     <TextBlock x:Name="MessageText" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </Border>
+                                <!-- Reactions, such as a heart, sit on the lower corner of the bubble -->
+                                <Border Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}" HorizontalAlignment="{x:Bind Side}" Margin="10,-14,10,0" Padding="7,1,7,2" CornerRadius="11"
+                                        Background="{ThemeResource ThreadBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                        ToolTipService.ToolTip="{x:Bind ReactionsName, Mode=OneWay}" AutomationProperties.Name="{x:Bind ReactionsName, Mode=OneWay}">
+                                    <TextBlock Text="{x:Bind Reactions, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" />
+                                </Border>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{x:Bind Side}">
                                     <TextBlock Text="{x:Bind Info, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

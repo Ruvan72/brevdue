@@ -228,6 +228,7 @@
   "MessageItem.Sent": "Delivered to the phone",
   "MessageItem.Failed": "Not sent",
   "MessageItem.Uncertain": "Maybe sent. Check the phone before you try again",
+  "MessageItem.You": "You",
 
   "App.CannotWrite": "Brevdue can't write to the file your messages are kept in. Your messages have not been deleted.\n\nRestart the PC and try again. If that doesn't help, check whether your antivirus program is blocking Brevdue. The file is here:\n{0}\n\n{1}",
   "App.CannotStart": "Brevdue couldn't start.\n\n{0}",

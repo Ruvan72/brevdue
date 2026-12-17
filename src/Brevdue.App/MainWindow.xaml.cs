@@ -351,9 +351,9 @@ public sealed partial class MainWindow : Window
         if (_store.CountUnread() != _unread) ShowUnread();
 
         var search = SearchBox.Text.Trim();
-        var stored = _key is null ? [] : _store.GetMessages(_key, search);
+        var shown = Reactions.Fold(_key is null ? [] : _store.GetMessages(_key, search));
         var canSend = _links.Find(_phone) is not null;
-        var messages = stored.Select((m, i) => new MessageItem(m, i > 0 ? stored[i - 1] : null, canSend)).ToList();
+        var messages = shown.Select((m, i) => new MessageItem(m, i > 0 ? shown[i - 1].Message : null, canSend, NameOf)).ToList();
         var lastId = _messages.LastOrDefault()?.Id;
         Merge(_messages, messages, (a, b) => a.Id == b.Id, (a, b) => a.Update(b));
         // A new message from the other person must not move the user away from the hit they are looking at.
@@ -362,6 +362,10 @@ public sealed partial class MainWindow : Window
         FindHits(search);
         EmptyText.Visibility = _address is null && NewHeader.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>Who sent a message in the open conversation.</summary>
+    private string NameOf(StoredMessage message) =>
+        message.IsOutgoing ? Strings.Get("MessageItem.You") : message.Sender is { } sender ? message.Name ?? Display.Address(sender) : HeaderTitle.Text;
 
     /// <summary>Changes only what differs, so scrolling and selection stay put. An item that cannot show the change itself is replaced.</summary>
     private static void Merge<T>(ObservableCollection<T> target, List<T> source, Func<T, T, bool> sameItem, Func<T, T, bool> upToDate)

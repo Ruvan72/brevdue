@@ -227,6 +227,7 @@
   "MessageItem.Sent": "Afleveret til telefonen",
   "MessageItem.Failed": "Ikke sendt",
   "MessageItem.Uncertain": "Måske sendt. Tjek på telefonen, før du prøver igen",
+  "MessageItem.You": "Dig",
 
   "App.CannotWrite": "Brevdue kan ikke skrive i den fil, dine beskeder ligger i. Beskederne er ikke slettet.\n\nGenstart pc'en, og prøv igen. Hjælper det ikke, så tjek, om dit antivirusprogram blokerer Brevdue. Filen ligger her:\n{0}\n\n{1}",
   "App.CannotStart": "Brevdue kunne ikke starte.\n\n{0}",

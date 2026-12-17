@@ -128,32 +128,42 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
 
 /// <summary>One bubble in the thread. The first one of a day also shows which day it is.</summary>
 /// <param name="canSend">False when the phone is not in use, so trying again is not offered.</param>
-public sealed partial class MessageItem(StoredMessage message, StoredMessage? previous, bool canSend) : INotifyPropertyChanged
+/// <param name="nameOf">Who sent a message, for telling who reacted.</param>
+public sealed partial class MessageItem(ShownMessage shown, StoredMessage? previous, bool canSend, Func<StoredMessage, string> nameOf) : INotifyPropertyChanged
 {
-    public string Day { get; private set; } = message.Time.Date == previous?.Time.Date ? "" : Display.Day(message.Time);
+    public string Day { get; private set; } = shown.Message.Time.Date == previous?.Time.Date ? "" : Display.Day(shown.Message.Time);
     public Visibility DayVisibility => Day == "" ? Visibility.Collapsed : Visibility.Visible;
-    public StoredMessage Source { get; private set; } = message;
+    public StoredMessage Source { get; private set; } = shown.Message;
     /// <summary>Who wrote it, shown above the first of several messages from the same person in a group.</summary>
-    public string Sender { get; private set; } = message.Sender is null || (message.Sender == previous?.Sender && message.Time.Date == previous.Time.Date) ? "" : message.Name ?? Display.Address(message.Sender);
+    public string Sender { get; private set; } = shown.Message.Sender is null || (shown.Message.Sender == previous?.Sender && shown.Message.Time.Date == previous.Time.Date) ? "" : shown.Message.Name ?? Display.Address(shown.Message.Sender);
     public Visibility SenderVisibility => Sender == "" ? Visibility.Collapsed : Visibility.Visible;
     public long Id => Source.Id;
     public string Text => Display.Text(Source.Text);
     public HorizontalAlignment Side => Source.IsOutgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Brush Background => Resource(Source.IsOutgoing ? "AccentFillColorDefaultBrush" : "IncomingBubbleBrush");
     public Brush Foreground => Resource(Source.IsOutgoing ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
-    public bool CanRetry { get; private set; } = canSend && message.Status is MessageStatus.Failed or MessageStatus.Uncertain;
+    public bool CanRetry { get; private set; } = canSend && shown.Message.Status is MessageStatus.Failed or MessageStatus.Uncertain;
     public Visibility RetryVisibility => CanRetry ? Visibility.Visible : Visibility.Collapsed;
-    public string Info { get; private set; } = InfoOf(message);
+    public string Info { get; private set; } = InfoOf(shown.Message);
+    /// <summary>Each emoji once, with the number of people if more than one gave it.</summary>
+    public string Reactions { get; private set; } = string.Join("  ", shown.Reactions.GroupBy(r => r.Emoji)
+        .Select(g => g.Count() > 1 ? $"{g.Key} {g.Count()}" : g.Key));
+    public Visibility ReactionsVisibility => Reactions == "" ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>Who reacted with what, for the tooltip and a screen reader.</summary>
+    public string ReactionsName { get; private set; } = string.Join(", ", shown.Reactions.Select(r => $"{nameOf(r.From)} {r.Emoji}"));
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Shows a new status in the bubble that is there already. Replacing it would make it blink. Returns false if the text itself differs.</summary>
     public bool Update(MessageItem newer)
     {
         if (newer.Source.Text != Source.Text || newer.Side != Side) return false;
-        var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry || newer.Sender != Sender;
-        (Source, Info, Day, CanRetry, Sender) = (newer.Source, newer.Info, newer.Day, newer.CanRetry, newer.Sender);
+        var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry || newer.Sender != Sender
+            || newer.Reactions != Reactions || newer.ReactionsName != ReactionsName;
+        (Source, Info, Day, CanRetry, Sender, Reactions, ReactionsName) =
+            (newer.Source, newer.Info, newer.Day, newer.CanRetry, newer.Sender, newer.Reactions, newer.ReactionsName);
         if (!changed) return true;
-        foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility), nameof(Sender), nameof(SenderVisibility) }) PropertyChanged?.Invoke(this, new(name));
+        foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility), nameof(Sender), nameof(SenderVisibility),
+                     nameof(Reactions), nameof(ReactionsVisibility), nameof(ReactionsName) }) PropertyChanged?.Invoke(this, new(name));
         return true;
     }
 
