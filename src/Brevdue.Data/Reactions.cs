@@ -11,14 +11,15 @@ public sealed record ShownMessage(StoredMessage Message, IReadOnlyList<Reaction>
 
 /// <summary>
 /// An iPhone sends a reaction to someone who does not have iMessage as a message of its own, such as «Føjede et hjerte til “jep”»
-/// or «Loved “jep”». It is shown on the message it is about instead, if that message is in the conversation.
+/// or «Loved “jep”», sometimes with the name and emoji first, as in «Pernille ❤️ liked “Ja”». It is shown on the message it is about instead, if that message is in the conversation.
 /// </summary>
 public static partial class Reactions
 {
-    private static readonly string[] AddVerbs =
-        ["føjede", "reagerede", "elskede", "kunne", "grinede", "fremhævede", "satte", "stillede", "gav",
-         "added", "reacted", "loved", "liked", "disliked", "laughed", "emphasized", "emphasised", "questioned", "gave"];
+    private static readonly string[] DanishVerbs = ["føjede", "reagerede", "elskede", "kunne", "grinede", "fremhævede", "satte", "stillede", "gav", "fjernede"];
+    private static readonly string[] EnglishVerbs = ["added", "reacted", "loved", "liked", "disliked", "laughed", "emphasized", "emphasised", "questioned", "gave", "removed"];
     private static readonly string[] RemoveVerbs = ["fjernede", "removed"];
+    /// <summary>A name can come before the verb, such as in «Pernille ❤️ liked “Ja”».</summary>
+    private const int MaxNameWords = 4;
 
     /// <summary>The first words that match decide, so a dislike is found before a like.</summary>
     private static readonly (string Emoji, string[] Words)[] Kinds =
@@ -36,11 +37,25 @@ public static partial class Reactions
     {
         if (Pattern().Match(text) is not { Success: true } match) return null;
         var (phrase, quoted) = (match.Groups["phrase"].Value, match.Groups["quoted"].Value);
-        var verb = phrase.Split(' ')[0].ToLower(CultureInfo.InvariantCulture);
-        if (RemoveVerbs.Contains(verb)) return (null, quoted);
-        if (!AddVerbs.Contains(verb)) return null;
-        return (EmojiIn(phrase) ?? KindOf(phrase)) is { } emoji ? (emoji, quoted) : null;
+        var words = phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length && i <= MaxNameWords; i++)
+        {
+            var verb = words[i].ToLower(CultureInfo.InvariantCulture);
+            var english = EnglishVerbs.Contains(verb);
+            if (!english && !DanishVerbs.Contains(verb)) continue;
+            if (i > 0 && !IsName(words[..i], english)) return null;
+            if (RemoveVerbs.Contains(verb)) return (null, quoted);
+            return (EmojiIn(phrase) ?? KindOf(string.Join(' ', words[i..]))) is { } emoji ? (emoji, quoted) : null;
+        }
+        return null;
     }
+
+    /// <summary>
+    /// The words before the verb name who reacted. With an emoji among them they can only be that. Without one, only a name in
+    /// front of an English verb, as a Danish sentence such as «Jeg kunne lide “Ja”» could be an ordinary message.
+    /// </summary>
+    private static bool IsName(string[] words, bool english) =>
+        words.Any(w => EmojiIn(w) is not null) || (english && words.All(w => char.IsUpper(w[0])));
 
     /// <summary>
     /// Leaves out the messages that are reactions, and puts them on the messages they are about. Each person has one reaction
