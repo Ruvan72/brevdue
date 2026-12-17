@@ -1,0 +1,125 @@
+<ContentDialog
+    x:Class="Brevdue.App.SetupGuide"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Brevdue.App"
+    xmlns:bt="using:Brevdue.Bluetooth"
+    Title="{local:Translate Key=SetupGuide.Title}"
+    CloseButtonText="{local:Translate Key=SetupGuide.Close}">
+    <ContentDialog.Resources>
+        <Style x:Key="StepGrid" TargetType="Grid">
+            <Setter Property="ColumnSpacing" Value="12" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </ContentDialog.Resources>
+
+    <ScrollViewer Padding="0,0,16,0" Margin="0,0,-16,0" VerticalScrollBarVisibility="Auto">
+    <StackPanel Width="440" Spacing="20">
+
+        <Button x:Name="AddButton" Style="{ThemeResource AccentButtonStyle}" Click="Add_Click" AutomationProperties.Name="{local:Translate Key=SetupGuide.AddPhone}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                <TextBlock Text="{local:Translate Key=SetupGuide.AddPhone}" />
+            </StackPanel>
+        </Button>
+
+        <!-- 1: Bluetooth on the PC -->
+        <Grid Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="RadioMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="{local:Translate Key=SetupGuide.BluetoothStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="RadioText" Style="{StaticResource Hint}" />
+                <Button x:Name="TurnOnButton" Content="{local:Translate Key=SetupGuide.TurnOnBluetooth}" Click="TurnOn_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 2: the phones, and pairing new ones -->
+        <Grid Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="PairMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="{local:Translate Key=SetupGuide.PhonesStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                <!-- Paired with the PC already, but not used by the app -->
+                <StackPanel x:Name="KnownPanel" Spacing="8">
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Translate Key=SetupGuide.AlreadyPaired}" />
+                    <ListView x:Name="KnownList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Known_ItemClick" AutomationProperties.Name="{local:Translate Key=SetupGuide.PairedPhones}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="bt:PairedDevice">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE8EA;" FontSize="16" />
+                                    <TextBlock Text="{x:Bind Name}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+
+                <StackPanel x:Name="SearchPanel" Spacing="8">
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="{local:Translate Key=SetupGuide.OpenBluetoothOnPhone}" />
+                    <ListView x:Name="NearbyList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Nearby_ItemClick" MaxHeight="180"
+                              AutomationProperties.Name="{local:Translate Key=SetupGuide.NearbyDevices}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="bt:NearbyDevice">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE8EA;" FontSize="16" />
+                                    <TextBlock Text="{x:Bind Name}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ProgressRing Width="16" Height="16" />
+                        <TextBlock Text="{local:Translate Key=SetupGuide.Searching}" Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <HyperlinkButton Content="{local:Translate Key=SetupGuide.PairInWindows}" Padding="0" Click="Settings_Click" />
+                    <HyperlinkButton x:Name="CancelPairButton" Content="{local:Translate Key=SetupGuide.CancelAdd}" Padding="0" Click="CancelPair_Click" />
+                </StackPanel>
+
+                <TextBlock x:Name="PairingText" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
+
+                <StackPanel x:Name="CodePanel" Spacing="8">
+                    <TextBlock Text="{local:Translate Key=SetupGuide.SameCode}" />
+                    <TextBlock x:Name="CodeText" Style="{StaticResource TitleTextBlockStyle}" CharacterSpacing="100" AutomationProperties.LiveSetting="Assertive" />
+                    <TextBlock Text="{local:Translate Key=SetupGuide.ConfirmCodeOnPhone}" Style="{StaticResource Hint}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="{local:Translate Key=SetupGuide.CodeMatches}" Style="{ThemeResource AccentButtonStyle}" Click="CodeYes_Click" />
+                        <Button Content="{local:Translate Key=SetupGuide.CodeDiffers}" Click="CodeNo_Click" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Last, so a phone being added is shown near the button that starts it -->
+                <StackPanel x:Name="PhonePanel" Spacing="8" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 3: only when another program is in the way -->
+        <Grid x:Name="BusyStep" Style="{StaticResource StepGrid}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:StepMark x:Name="BusyMark" />
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock Text="{local:Translate Key=SetupGuide.ClosePhoneLinkStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Style="{StaticResource Hint}" Text="{local:Translate Key=SetupGuide.PhoneLinkInTheWay}" />
+                <Button Content="{local:Translate Key=SetupGuide.ClosePhoneLink}" Click="ClosePhoneLink_Click" />
+            </StackPanel>
+        </Grid>
+
+        <CheckBox x:Name="AutostartBox" Content="{local:Translate Key=SetupGuide.Autostart}" Click="Autostart_Click" />
+
+        <InfoBar x:Name="DoneBar" Severity="Success" IsClosable="False" Title="{local:Translate Key=SetupGuide.AllReady}" />
+    </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

@@ -1,4 +1,4 @@
-# iPhoneLink: plan og status
+# Brevdue: plan og status
 
 `[x]` = lavet og afprøvet. `[ ]` = mangler. Testresultater står i [docs/fase0-resultater.md](docs/fase0-resultater.md).
 
@@ -66,7 +66,7 @@
 - [x] Læst på pc'en markeres som læst på iPhone
 - [x] Venstre panel kan trækkes i bredden og foldes sammen, huskes pr. pc
 - [x] Fastgør personer øverst i listen, sorteret efter navn, med en nål ved mouseover eller højreklik
-- [x] "Om iPhoneLink" med versionsnummer og forfattere
+- [x] "Om Brevdue" med versionsnummer og forfattere
 
 **Windows**
 - [x] Notifikation med svarfelt

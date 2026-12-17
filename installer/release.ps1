@@ -5,11 +5,13 @@
 param(
     [string]$Notes = '',
     [switch]$CreateKey,
-    [string]$Repository = 'Ruvan72/windows-phone-connect-releases',
-    [string]$KeyFile = "$env:USERPROFILE\.iphonelink\update-key.txt",
+    [string]$Repository = 'Ruvan72/brevdue',
+    [string]$KeyFile = "$env:USERPROFILE\.brevdue\update-key.txt",
     [string]$OutputOnly = '' # a folder: build and sign there, but publish nothing
 )
 $ErrorActionPreference = 'Stop'
+# Where the key was kept while the app was called iPhoneLink.
+if (-not $CreateKey -and -not (Test-Path $KeyFile) -and (Test-Path "$env:USERPROFILE\.iphonelink\update-key.txt")) { $KeyFile = "$env:USERPROFILE\.iphonelink\update-key.txt" }
 Add-Type -AssemblyName System.Core
 
 # The app gets it as a SubjectPublicKeyInfo: the last 64 bytes of the public blob are the point, and in front of it goes the fixed header of a P-256 key.
@@ -44,13 +46,14 @@ $blob = [Convert]::FromBase64String([IO.File]::ReadAllText($KeyFile).Trim())
 $key = [Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
 
 # The repository and the public key go into the app, so that it fetches from there and only trusts versions signed with this key.
-dotnet publish "$root\src\iPhoneLink.App" -c Release -p:Installer=true "-p:UpdateRepository=$Repository" "-p:UpdateKey=$(Get-PublicKey $key)"
+dotnet publish "$root\src\Brevdue.App" -c Release -p:Installer=true "-p:UpdateRepository=$Repository" "-p:UpdateKey=$(Get-PublicKey $key)"
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
-$setup = "$root\artifacts\iPhoneLink-$version-setup.exe"
+$setup = "$root\artifacts\Brevdue-$version-setup.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
 
 $signer = New-Object Security.Cryptography.ECDsaCng $key
 $signer.HashAlgorithm = [Security.Cryptography.CngAlgorithm]::Sha256
+# The app's old name stays in what is signed, so copies from before the new name accept the same versions.
 $signature = [Convert]::ToBase64String($signer.SignData([Text.Encoding]::UTF8.GetBytes("iPhoneLink $version $hash")))
 $info = "$root\artifacts\update.json"
 [IO.File]::WriteAllText($info, (ConvertTo-Json ([ordered]@{ version = $version; sha256 = $hash; signature = $signature })))
@@ -60,6 +63,9 @@ if ($OutputOnly) {
     "Signed version $version in $OutputOnly"
     return
 }
-# Published only when both files are uploaded, so the app never sees half a version.
-gh release create "v$version" $setup $info --repo $Repository --title "iPhoneLink $version" --notes $Notes
+# Copies from before the new name (0.2.4 and older) look for the setup program under the old name.
+$oldName = "$root\artifacts\iPhoneLink-$version-setup.exe"
+Copy-Item $setup $oldName -Force
+# Published only when all files are uploaded, so the app never sees half a version.
+gh release create "v$version" $setup $oldName $info --repo $Repository --title "Brevdue $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { throw 'The version was not published.' }

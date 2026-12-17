@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Text;
-using iPhoneLink.Bluetooth;
-using iPhoneLink.Core.Map;
-using iPhoneLink.Core.Pbap;
+using Brevdue.Bluetooth;
+using Brevdue.Core.Map;
+using Brevdue.Core.Pbap;
 
 Console.OutputEncoding = Encoding.UTF8;
 var command = args.FirstOrDefault() ?? "help";
@@ -210,7 +210,7 @@ async Task Listen()
             var m = await map.GetAsync(handle, ct: timeout.Token);
             Console.WriteLine($"  fra={Mask(m.SenderName ?? m.SenderAddress)} tekst={Mask(m.Text)}");
         }
-        catch (iPhoneLink.Core.Obex.ObexException x) { Console.WriteLine($"  kunne ikke hentes: {x.Message}"); }
+        catch (Brevdue.Core.Obex.ObexException x) { Console.WriteLine($"  kunne ikke hentes: {x.Message}"); }
     }
 }
 
@@ -226,12 +226,13 @@ async Task Ancs()
 async Task Monitor()
 {
     if (showContent) throw new ArgumentException("monitor gemmer en logfil og kan ikke bruges med --show-content.");
-    var folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iPhoneLink", "logs"));
+    // Not in the app's own folder: it would stop the app from moving its data there from the folder with its old name.
+    var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Brevdue"));
     var log = Path.Combine(folder.FullName, "monitor.log");
     using var writer = new StatusWriter(Console.Out, log);
     Console.SetOut(writer);
-    Console.Title = "iPhoneLink status";
-    Console.WriteLine("iPhoneLink status. Indhold og afsendere er skjult. Ctrl+C stopper.");
+    Console.Title = "Brevdue status";
+    Console.WriteLine("Brevdue status. Indhold og afsendere er skjult. Ctrl+C stopper.");
     Console.WriteLine($"Log: {log}");
     await Task.WhenAll(KeepRunning("Beskeder", Listen), KeepRunning("Notifikationer", Ancs), Heartbeat());
 }
@@ -299,17 +300,17 @@ async Task History()
                 var span = list.Count == 0 ? "" : $", {list.Min(m => m.DateTime)} til {list.Max(m => m.DateTime)}, {list.Select(m => m.SenderAddress).Distinct().Count()} afsendere, uden nummer: {list.Count(m => string.IsNullOrEmpty(m.SenderAddress))}";
                 Console.WriteLine($"{folder}: {list.Count} beskeder{span}");
             }
-            catch (iPhoneLink.Core.Obex.ObexException e) { Console.WriteLine($"{folder}: {e.Message}"); }
+            catch (Brevdue.Core.Obex.ObexException e) { Console.WriteLine($"{folder}: {e.Message}"); }
         }
     using var limit = Timeout(180);
-    var obex = new iPhoneLink.Core.Obex.ObexClient(await PhoneConnector.ConnectAsync((await Phone()).Id, PhoneConnector.PhoneBookAccess, limit.Token));
+    var obex = new Brevdue.Core.Obex.ObexClient(await PhoneConnector.ConnectAsync((await Phone()).Id, PhoneConnector.PhoneBookAccess, limit.Token));
     await using (obex)
     {
         await obex.ConnectAsync(new Guid("796135f0-f0c5-11d8-0966-0800200c9a66"), limit.Token);
         var watch = Stopwatch.StartNew();
         var result = await obex.GetAsync([
-            iPhoneLink.Core.Obex.ObexHeader.Name("telecom/pb.vcf"), iPhoneLink.Core.Obex.ObexHeader.Type("x-bt/phonebook"),
-            iPhoneLink.Core.Obex.AppParams.Header(iPhoneLink.Core.Obex.AppParams.U8(0x07, 1), iPhoneLink.Core.Obex.AppParams.U16(0x04, 0xFFFF))], limit.Token);
+            Brevdue.Core.Obex.ObexHeader.Name("telecom/pb.vcf"), Brevdue.Core.Obex.ObexHeader.Type("x-bt/phonebook"),
+            Brevdue.Core.Obex.AppParams.Header(Brevdue.Core.Obex.AppParams.U8(0x07, 1), Brevdue.Core.Obex.AppParams.U16(0x04, 0xFFFF))], limit.Token);
         var lines = Encoding.UTF8.GetString(result.Body).ReplaceLineEndings("\n").Split('\n');
         var photos = lines.Where(l => l.StartsWith("PHOTO", StringComparison.OrdinalIgnoreCase)).ToList();
         Console.WriteLine($"Kontakter: {lines.Count(l => l == "BEGIN:VCARD")}, med billede: {photos.Count}, {result.Body.Length / 1024} KB på {watch.Elapsed.TotalSeconds:F1} s");

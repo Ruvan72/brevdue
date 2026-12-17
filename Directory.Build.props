@@ -1,8 +1,8 @@
 <Project>
   <PropertyGroup>
-    <!-- Shown in the app under "Om iPhoneLink". -->
+    <!-- Shown in the app under "Om Brevdue". -->
     <Version>0.2.4</Version>
-    <Product>iPhoneLink</Product>
+    <Product>Brevdue</Product>
     <Authors>Ruvan Fernando, Claude (Anthropic)</Authors>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -1,0 +1,378 @@
+<Window
+    x:Class="Brevdue.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Brevdue.App"
+    Title="Brevdue">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root" Background="{ThemeResource SidePanelBrush}" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SideColumn" Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- As high as the window's own buttons in the corner -->
+        <StackPanel x:Name="AppTitleBar" Grid.ColumnSpan="2" Height="32" Orientation="Horizontal" Spacing="12" Padding="16,0,0,0" Background="Transparent">
+            <Viewbox Width="16" Height="16">
+                <Grid Width="24" Height="24" Background="#1F6FEB" CornerRadius="5">
+                    <Path Fill="White" Data="M7,6 H17 A2,2 0 0 1 19,8 V13 A2,2 0 0 1 17,15 H11 L7.5,18.5 V15 H7 A2,2 0 0 1 5,13 V8 A2,2 0 0 1 7,6 Z" />
+                </Grid>
+            </Viewbox>
+            <TextBlock Text="Brevdue" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+            <InfoBar x:Name="UpdateBar" Margin="12,4,12,8" Severity="Informational" Message="{local:Translate Key=Update.ReadyText}">
+                <InfoBar.ActionButton>
+                    <Button Content="{local:Translate Key=Update.RestartNow}" Click="Update_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar x:Name="HelpBar" Margin="12,4,12,8" IsClosable="False" CloseButtonClick="HelpBar_CloseButtonClick">
+                <InfoBar.ActionButton>
+                    <Button x:Name="HelpButton" Click="HelpButton_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
+
+        <!-- Left: people -->
+        <Grid Grid.Row="2" RowSpacing="12" Padding="12,8,12,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid MinHeight="36">
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="4,0,40,0" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                    <Viewbox Width="26" Height="26" VerticalAlignment="Center">
+                        <Path StrokeThickness="3" StrokeLineJoin="Round" Data="M5,3 H19 A3,3 0 0 1 22,6 V14 A3,3 0 0 1 19,17 H11 L6,21 V17 H5 A3,3 0 0 1 2,14 V6 A3,3 0 0 1 5,3 Z">
+                            <Path.Stroke>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#5AA2FF" Offset="0" />
+                                    <GradientStop Color="#1F5FE0" Offset="1" />
+                                </LinearGradientBrush>
+                            </Path.Stroke>
+                        </Path>
+                    </Viewbox>
+                    <TextBlock Text="{local:Translate Key=MainWindow.Messages}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+                </StackPanel>
+                <Button x:Name="ToggleButton" Width="36" Height="36" Padding="0" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="TogglePanel_Click"
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.TogglePanel}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.TogglePanel}">
+                    <FontIcon Glyph="&#xE700;" FontSize="14" />
+                </Button>
+            </Grid>
+            <Button x:Name="NewButton" Grid.Row="1" Height="40" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NewMessage_Click"
+                    AutomationProperties.Name="{local:Translate Key=MainWindow.NewMessage}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.NewMessageTip}">
+                <Button.KeyboardAccelerators>
+                    <KeyboardAccelerator Key="N" Modifiers="Control" />
+                </Button.KeyboardAccelerators>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <FontIcon Glyph="&#xE70F;" FontSize="16" />
+                    <TextBlock Text="{local:Translate Key=MainWindow.NewMessage}" FontSize="15" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" />
+                </StackPanel>
+            </Button>
+            <Grid Grid.Row="2" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                <TextBox x:Name="SearchBox" Height="40" Padding="40,9,8,0" PlaceholderText="{local:Translate Key=MainWindow.Search}" TextChanged="SearchBox_TextChanged" AutomationProperties.Name="{local:Translate Key=MainWindow.Search}" />
+                <FontIcon Glyph="&#xE721;" FontSize="16" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+            <!-- Only with several phones -->
+            <Grid x:Name="FilterRow" Grid.Row="3" Margin="-4,-6,0,-6" Visibility="Collapsed">
+                <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"
+                              Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                    <SelectorBar x:Name="FilterBar" SelectionChanged="FilterBar_SelectionChanged" AutomationProperties.Name="{local:Translate Key=MainWindow.Filter}" />
+                </ScrollViewer>
+            </Grid>
+            <ListView x:Name="ConversationList" Grid.Row="4" Margin="-4,0" SelectionMode="Single"
+                      SelectionChanged="ConversationList_SelectionChanged" ContextRequested="ConversationList_ContextRequested">
+                <ListView.Resources>
+                    <ResourceDictionary>
+                        <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
+                        <ResourceDictionary.ThemeDictionaries>
+                            <ResourceDictionary x:Key="Light">
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#CADBF8" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#BDD2F6" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#BDD2F6" />
+                            </ResourceDictionary>
+                            <ResourceDictionary x:Key="Dark">
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#1F4A75" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#265785" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#265785" />
+                            </ResourceDictionary>
+                        </ResourceDictionary.ThemeDictionaries>
+                    </ResourceDictionary>
+                </ListView.Resources>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="MinWidth" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:ConversationItem">
+                        <Grid Padding="12,9,10,9" Background="Transparent" PointerEntered="Person_PointerEntered" PointerExited="Person_PointerExited"
+                              ColumnSpacing="{x:Bind local:SidePanel.Current.ItemSpacing, Mode=OneWay}" AutomationProperties.Name="{x:Bind AccessibleName}" ToolTipService.ToolTip="{x:Bind Title}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PersonPicture Width="44" Height="44" DisplayName="{x:Bind InitialsName}" IsGroup="{x:Bind IsGroup}" ProfilePicture="{x:Bind Photo}" />
+                            <InfoBadge Value="{x:Bind Unread}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                       Visibility="{x:Bind local:SidePanel.CompactBadge(Unread, local:SidePanel.Current.IsCompact), Mode=OneWay}" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                                <TextBlock Text="{x:Bind Title}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" FontWeight="{x:Bind TitleWeight, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="{x:Bind PhoneBrush}" Visibility="{x:Bind PhoneVisibility}" CornerRadius="4" Padding="5,0,5,1" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind PhoneName}" FontSize="11" MaxWidth="90" TextTrimming="CharacterEllipsis" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Preview}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                               Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+                                <TextBlock Text="{x:Bind Time}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <InfoBadge Value="{x:Bind Unread}" Visibility="{x:Bind UnreadVisibility}" HorizontalAlignment="Right" />
+                            </StackPanel>
+                            <!-- Shown on top of the time while the mouse is over the row -->
+                            <Border Grid.ColumnSpan="3" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="4" Visibility="Collapsed"
+                                    Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}">
+                                <Button Width="36" Height="32" Padding="0" AllowFocusOnInteraction="False" Tag="{x:Bind Source}" Click="Pin_Click"
+                                        AutomationProperties.Name="{x:Bind PinText}" ToolTipService.ToolTip="{x:Bind PinText}">
+                                    <FontIcon Glyph="{x:Bind PinGlyph}" FontSize="14" />
+                                </Button>
+                            </Border>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <Grid Grid.Row="5" ColumnSpacing="4" Margin="0,-4,0,0" Padding="4,8,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Ellipse x:Name="StatusDot" Width="10" Height="10" VerticalAlignment="Center" />
+                <TextBlock x:Name="StatusText" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+                <Button Grid.Column="2" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="Setup_Click"
+                        Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}"
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.SetUp}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.SetUp}">
+                    <FontIcon Glyph="&#xE8EA;" FontSize="16" />
+                </Button>
+                <Button Grid.Column="3" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="About_Click"
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.About}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.About}">
+                    <FontIcon Glyph="&#xE946;" FontSize="16" />
+                </Button>
+            </Grid>
+        </Grid>
+
+        <!-- Right: thread and composer -->
+        <Grid Grid.Row="2" Grid.Column="1" Background="{ThemeResource ThreadBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,1,0,0" CornerRadius="12,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Padding="24,14,16,14" MinHeight="80" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <Grid x:Name="Header" ColumnSpacing="14" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <PersonPicture x:Name="HeaderPicture" Width="52" Height="52" AutomationProperties.AccessibilityView="Raw" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderTitle" FontSize="{x:Bind local:TextSizes.Current.Title, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" FontWeight="Bold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock x:Name="HeaderAddress" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Border x:Name="HeaderPhone" CornerRadius="4" Padding="6,1,6,2" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="HeaderPhoneName" FontSize="12" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- Shown while the search text occurs in the open conversation -->
+                    <StackPanel x:Name="HitBar" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="HitText" VerticalAlignment="Center" Margin="0,0,4,0" AutomationProperties.LiveSetting="Polite"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Button Width="32" Height="32" Padding="0" AllowFocusOnInteraction="False" Click="PreviousHit_Click"
+                                AutomationProperties.Name="{local:Translate Key=MainWindow.PreviousHit}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.PreviousHitTip}">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="F3" Modifiers="Shift" />
+                            </Button.KeyboardAccelerators>
+                            <FontIcon Glyph="&#xE70E;" FontSize="12" />
+                        </Button>
+                        <Button Width="32" Height="32" Padding="0" AllowFocusOnInteraction="False" Click="NextHit_Click"
+                                AutomationProperties.Name="{local:Translate Key=MainWindow.NextHit}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.NextHitTip}">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="F3" />
+                            </Button.KeyboardAccelerators>
+                            <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                        </Button>
+                    </StackPanel>
+                    <Button Grid.Column="3" Width="40" Height="40" Padding="0" VerticalAlignment="Center" Style="{StaticResource QuietButton}"
+                            AutomationProperties.Name="{local:Translate Key=MainWindow.MoreOptions}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.MoreOptions}">
+                        <FontIcon Glyph="&#xE712;" FontSize="18" />
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="HeaderMenu_Opening">
+                                <MenuFlyoutItem x:Name="HeaderPin" Click="HeaderPin_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon x:Name="HeaderPinIcon" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="HeaderMembers" Text="{local:Translate Key=MainWindow.EditMembers}" Click="Members_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE716;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="HeaderCopy" Click="CopyAddress_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE8C8;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </Grid>
+                <Grid x:Name="NewHeader" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="FromBox" Header="{local:Translate Key=MainWindow.From}" SelectionChanged="FromBox_SelectionChanged" MinWidth="140" MaxWidth="220">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:PhoneLink">
+                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <AutoSuggestBox x:Name="RecipientBox" Grid.Column="1" Header="{local:Translate Key=MainWindow.To}" PlaceholderText="{local:Translate Key=MainWindow.RecipientHint}"
+                                    TextMemberPath="Name"
+                                    TextChanged="RecipientBox_TextChanged" QuerySubmitted="RecipientBox_QuerySubmitted">
+                        <AutoSuggestBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:ContactSuggestion">
+                                <StackPanel Padding="0,6">
+                                    <TextBlock Text="{x:Bind Name}" />
+                                    <TextBlock Text="{x:Bind Number}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </AutoSuggestBox.ItemTemplate>
+                    </AutoSuggestBox>
+                </Grid>
+            </Grid>
+
+            <ListView x:Name="MessageList" Grid.Row="1" SelectionMode="None" Padding="16,0" ContainerContentChanging="MessageList_ContainerContentChanging">
+                <!-- None: by default a new message fades in so slowly that its place looks empty -->
+                <ListView.ItemContainerTransitions>
+                    <TransitionCollection />
+                </ListView.ItemContainerTransitions>
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView" VerticalAlignment="Bottom" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="Padding" Value="4" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:MessageItem">
+                        <StackPanel>
+                            <Grid Visibility="{x:Bind DayVisibility, Mode=OneWay}" ColumnSpacing="16" Margin="0,12,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                                <Border Grid.Column="1" Background="{ThemeResource DayBrush}" CornerRadius="12" Padding="14,3,14,4">
+                                    <TextBlock Text="{x:Bind Day, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" />
+                                </Border>
+                                <Rectangle Grid.Column="2" Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            </Grid>
+                            <StackPanel HorizontalAlignment="{x:Bind Side}" MaxWidth="560" Spacing="4">
+                                <TextBlock Text="{x:Bind Sender, Mode=OneWay}" Visibility="{x:Bind SenderVisibility, Mode=OneWay}" Margin="2,4,0,0" TextTrimming="CharacterEllipsis"
+                                           FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Border Background="{x:Bind Background}" CornerRadius="14" Padding="14,7,14,9" HorizontalAlignment="{x:Bind Side}">
+                                    <TextBlock x:Name="MessageText" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                </Border>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="{x:Bind Side}">
+                                    <TextBlock Text="{x:Bind Info, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <HyperlinkButton Content="{local:Translate Key=MainWindow.TryAgain}" Tag="{x:Bind Id}" Click="Retry_Click" Padding="6,2" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}"
+                                                     Visibility="{x:Bind RetryVisibility, Mode=OneWay}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <TextBlock x:Name="EmptyText" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{local:Translate Key=MainWindow.Empty}" />
+
+            <Grid Grid.Row="2" Padding="20,10,20,20" ColumnSpacing="10" RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- Until it is certain who a message would go to -->
+                <Border x:Name="MembersBar" Grid.ColumnSpan="2" Padding="16,12" CornerRadius="8" BorderThickness="1" Visibility="Collapsed"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{local:Translate Key=MainWindow.MembersUnknown}" />
+                        <Button Grid.Column="1" Content="{local:Translate Key=MainWindow.ChooseMembers}" Style="{ThemeResource AccentButtonStyle}" Click="Members_Click" />
+                    </Grid>
+                </Border>
+                <!-- Android does not let the PC send in an RCS group -->
+                <TextBlock x:Name="OutsideGroupText" Grid.ColumnSpan="2" Margin="2,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{local:Translate Key=MainWindow.OutsideGroup}" />
+                <TextBox x:Name="Composer" Grid.Row="1" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" PlaceholderText="{local:Translate Key=MainWindow.Composer}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="160" Padding="14,11,10,10"
+                         IsSpellCheckEnabled="True" TextChanged="Composer_TextChanged" PreviewKeyDown="Composer_PreviewKeyDown"
+                         AutomationProperties.Name="{local:Translate Key=MainWindow.Composer}" />
+                <Button x:Name="SendButton" Grid.Row="1" Grid.Column="1" Width="48" Height="44" Padding="0" Style="{ThemeResource AccentButtonStyle}"
+                        VerticalAlignment="Bottom" Click="Send_Click" AutomationProperties.Name="{local:Translate Key=MainWindow.Send}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.SendTip}">
+                    <FontIcon Glyph="&#xE724;" FontSize="18" />
+                </Button>
+            </Grid>
+        </Grid>
+
+        <!-- Drag to resize, double-click to collapse or expand -->
+        <local:SplitterHandle x:Name="Splitter" Grid.Row="2" Width="10" HorizontalAlignment="Right" Margin="0,0,-5,0"
+                              Background="Transparent" PointerPressed="Splitter_PointerPressed" PointerMoved="Splitter_PointerMoved"
+                              PointerReleased="Splitter_PointerReleased" PointerCaptureLost="Splitter_PointerCaptureLost"
+                              DoubleTapped="Splitter_DoubleTapped" />
+    </Grid>
+</Window>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/spikes/">
+    <Project Path="spikes/BluetoothProbe/BluetoothProbe.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Brevdue.App/Brevdue.App.csproj" />
+    <Project Path="src/Brevdue.Bluetooth/Brevdue.Bluetooth.csproj" />
+    <Project Path="src/Brevdue.Core/Brevdue.Core.csproj" />
+    <Project Path="src/Brevdue.Data/Brevdue.Data.csproj" />
+  </Folder>
+</Solution>

@@ -1,8 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\iPhoneLink.Core\iPhoneLink.Core.csproj" />
-    <ProjectReference Include="..\..\src\iPhoneLink.Bluetooth\iPhoneLink.Bluetooth.csproj" />
+    <ProjectReference Include="..\..\src\Brevdue.Core\Brevdue.Core.csproj" />
+    <ProjectReference Include="..\..\src\Brevdue.Bluetooth\Brevdue.Bluetooth.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
