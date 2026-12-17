@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The artifact configuration "app" in SignPath: the app's own files, which .github/workflows/build.yml uploads as a zip. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="Brevdue.exe" />
+      <include path="Brevdue.dll" />
+      <include path="Brevdue.Core.dll" />
+      <include path="Brevdue.Data.dll" />
+      <include path="Brevdue.Bluetooth.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

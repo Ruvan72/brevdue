@@ -123,6 +123,17 @@ Windows notifications show the sender and the text of a new message. Windows kee
 
 `errors.log` in the same folder only holds the type and place of an error, never names, numbers or message text.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [Ruvan Fernando](https://github.com/Ruvan72)
+- Approvers: [Ruvan Fernando](https://github.com/Ruvan72)
+
+The setup program is built from this repository by [GitHub Actions](.github/workflows/build.yml), and each signing is approved by hand.
+
+Privacy policy: Brevdue does not transfer any information to other networked systems, apart from the update check described under [Privacy](#privacy), which sends nothing about you or your messages.
+
 ## Authors
 
 Ruvan Fernando and Claude (Anthropic).
@@ -144,7 +155,15 @@ The version number is set in `Directory.Build.props`. The app shows it, with the
 1. Raise `<Version>` in `Directory.Build.props`, and commit.
 2. Run `.\installer\release.ps1 -Notes "What is new"`.
 
-The script builds the setup program, signs it and publishes it in the public repository [brevdue](https://github.com/Ruvan72/brevdue), which holds no source code. Installed copies fetch it within a day.
+The script builds the setup program, signs it and publishes it as a release in this repository. Installed copies fetch it within a day.
+
+With code signing from SignPath, the setup program is built on GitHub instead:
+
+1. Raise `<Version>` in `Directory.Build.props`, commit and push.
+2. Run **Actions > Build > Run workflow**, and approve the two signing requests in SignPath.
+3. Run `.\installer\release.ps1 -FromBuild <run id> -Notes "What is new"`, from the same commit.
+
+The workflow needs the repository variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN`. The artifact configurations to set up in SignPath are in [.signpath](.signpath/artifact-configurations).
 
 The app only installs versions signed with the private key in `%USERPROFILE%\.brevdue\update-key.txt` (or `.iphonelink`, where it was kept under the old name of the app). Keep a copy of that file in a safe place, and never share it. Without it, installed copies can never be updated again.
 

@@ -1,5 +1,7 @@
 # Publishes the version in Directory.Build.props, so that installed copies of the app fetch it by themselves.
 #   .\installer\release.ps1 -Notes "What is new"
+# or, to publish the setup program that .github/workflows/build.yml built and SignPath signed:
+#   .\installer\release.ps1 -FromBuild <run id> -Notes "What is new"
 # The app only accepts versions signed with the key below. Keep a copy of the key in a safe place:
 # without it, installed copies can never be updated again. Never commit or share it.
 param(
@@ -7,7 +9,8 @@ param(
     [switch]$CreateKey,
     [string]$Repository = 'Ruvan72/brevdue',
     [string]$KeyFile = "$env:USERPROFILE\.brevdue\update-key.txt",
-    [string]$OutputOnly = '' # a folder: build and sign there, but publish nothing
+    [string]$OutputOnly = '', # a folder: build and sign there, but publish nothing
+    [string]$FromBuild = '' # the id of a run of the Build workflow on GitHub, whose signed setup program is published
 )
 $ErrorActionPreference = 'Stop'
 # Where the key was kept while the app was called iPhoneLink.
@@ -45,10 +48,27 @@ if (-not $OutputOnly) {
 $blob = [Convert]::FromBase64String([IO.File]::ReadAllText($KeyFile).Trim())
 $key = [Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
 
-# The repository and the public key go into the app, so that it fetches from there and only trusts versions signed with this key.
-dotnet publish "$root\src\Brevdue.App" -c Release -p:Installer=true "-p:UpdateRepository=$Repository" "-p:UpdateKey=$(Get-PublicKey $key)"
-if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $setup = "$root\artifacts\Brevdue-$version-setup.exe"
+if ($FromBuild) {
+    # Only what is committed here, built on GitHub and signed by SignPath.
+    $run = gh run view $FromBuild --repo $Repository --json headSha,conclusion,workflowName | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Could not find the run $FromBuild." }
+    if ($run.workflowName -ne 'Build' -or $run.conclusion -ne 'success') { throw "Run $FromBuild is not a Build run that succeeded." }
+    if ($run.headSha -ne (git -C $root rev-parse HEAD)) { throw "Run $FromBuild was not built from the commit checked out here." }
+    $download = Join-Path ([IO.Path]::GetTempPath()) "brevdue-build-$FromBuild"
+    Remove-Item $download -Recurse -Force -ErrorAction SilentlyContinue
+    gh run download $FromBuild --repo $Repository --name setup --dir $download
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the setup program.' }
+    $built = Join-Path $download "Brevdue-$version-setup.exe"
+    if (-not (Test-Path $built)) { throw "The run did not build version $version." }
+    if ((Get-AuthenticodeSignature $built).Status -ne 'Valid') { throw 'The setup program is not signed.' }
+    New-Item -ItemType Directory -Force "$root\artifacts" | Out-Null
+    Copy-Item $built $setup -Force
+} else {
+    # The repository and the public key go into the app, so that it fetches from there and only trusts versions signed with this key.
+    dotnet publish "$root\src\Brevdue.App" -c Release -p:Installer=true "-p:UpdateRepository=$Repository" "-p:UpdateKey=$(Get-PublicKey $key)"
+    if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+}
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
 
 $signer = New-Object Security.Cryptography.ECDsaCng $key

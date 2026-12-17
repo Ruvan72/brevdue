@@ -52,7 +52,8 @@
     <RemoveDir Directories="$(MSBuildProjectDirectory)\..\..\artifacts\publish" />
   </Target>
 
-  <Target Name="BuildInstaller" AfterTargets="Publish" Condition="'$(Installer)' == 'true'">
+  <!-- -p:SkipSetup=true publishes without it, so the files can be signed first. Then: dotnet msbuild -t:BuildInstaller -p:Configuration=Release -p:Installer=true -->
+  <Target Name="BuildInstaller" AfterTargets="Publish" Condition="'$(Installer)' == 'true' and '$(SkipSetup)' != 'true'">
     <PropertyGroup>
       <InstallerSource>$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)').TrimEnd('\'))</InstallerSource>
       <InstallerFolder>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))</InstallerFolder>

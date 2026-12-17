@@ -1,0 +1,95 @@
+# Builds the setup program on GitHub. Once the repository variable SIGNPATH_ORGANIZATION_ID and the
+# secret SIGNPATH_API_TOKEN are set, SignPath signs the app and the setup program, after approval there.
+# Run it under Actions > Build > Run workflow, or by pushing a tag such as v0.3.1, and publish the result with
+#   .\installer\release.ps1 -FromBuild <run id> -Notes "What is new"
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # Installed copies fetch new versions from this repository, and only install them when they are signed with the
+  # private key that belongs to this public key. The private key never leaves the maintainer's PC (see installer/release.ps1).
+  UPDATE_KEY: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2HrmE0mDhO9veR+F4qMRTFOl5c8/S1/0Szx+deBZOaFhNAwgxmk2jDyC19NRxEJIk8JVKbFey+dj5hKk43nkSQ==
+  SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the app
+        run: dotnet publish src/Brevdue.App -c Release -p:Installer=true -p:SkipSetup=true "-p:UpdateRepository=${{ github.repository }}" "-p:UpdateKey=$env:UPDATE_KEY"
+
+      # Only the app's own files: the rest come signed from Microsoft.
+      - name: Collect the app's own files
+        if: env.SIGN == 'true'
+        run: |
+          New-Item -ItemType Directory unsigned-app | Out-Null
+          Copy-Item artifacts/publish/Brevdue.exe, artifacts/publish/Brevdue*.dll unsigned-app
+
+      - id: unsigned-app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-app
+          path: unsigned-app
+
+      - name: Sign the app
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT || 'brevdue' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-app
+
+      - name: Put the signed files in the setup program
+        if: env.SIGN == 'true'
+        run: Copy-Item signed-app/* artifacts/publish -Force
+
+      - name: Build the setup program
+        run: dotnet msbuild src/Brevdue.App -t:BuildInstaller -p:Configuration=Release -p:Installer=true
+
+      - id: unsigned-setup
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup
+          path: artifacts/Brevdue-*-setup.exe
+
+      - name: Sign the setup program
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT || 'brevdue' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: artifacts
+
+      # Signed if SignPath is set up. release.ps1 -FromBuild only publishes it when it is.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup
+          path: artifacts/Brevdue-*-setup.exe
+          if-no-files-found: error
