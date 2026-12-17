@@ -6,7 +6,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 
 ![The iPhoneLink window: switching between two phones, writing to a group chat and searching for a message](docs/images/demo.gif)
 
-*Demo mode with invented data. The app's interface is in Danish.*
+*Demo mode with invented data. The app is in English and Danish, and [more languages are easy to add](src/iPhoneLink.App/Languages/README.md).*
 
 > **Status:** early versions. Messages can be sent and received with a real iPhone and a real Android phone, but some features still need testing. See [PLAN.md](PLAN.md) (in Danish) for the current state.
 
@@ -20,8 +20,9 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 - **Reconnects by itself** when the phone is back in range.
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
 - **Read status both ways.** Reading a message on one device marks it as read on the other.
-- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages. If Windows does not accept the notifications, for example because the app runs as administrator, simple ones without a reply field are used. Try them under **Om iPhoneLink**.
-- **Updates itself.** New versions are fetched in the background and installed when you close the app, or at once with **Genstart nu**. You can also look for one under **Om iPhoneLink**.
+- **Windows notifications** with a reply field, and a tray icon that keeps the app running when the window is closed. The tray icon and the taskbar button show the number of unread messages. If Windows does not accept the notifications, for example because the app runs as administrator, simple ones without a reply field are used. Try them under **About iPhoneLink**.
+- **Updates itself.** New versions are fetched in the background and installed when you close the app, or at once with **Restart now**. You can also look for one under **About iPhoneLink**.
+- **In English and Danish**, following Windows' language. Choose another one under **About iPhoneLink**. [Adding a language](src/iPhoneLink.App/Languages/README.md) only takes one file.
 - **Search** in conversations and messages. Hits are highlighted, and you can jump to the previous or next one (Shift+F3 and F3).
 
 ## Limitations
@@ -94,7 +95,7 @@ If the phone does not appear in the guide, pair it in Windows under **Settings >
 
 Phone Link uses the same Bluetooth connection and blocks iPhoneLink while it runs. If that happens, the app offers a button that closes it.
 
-Phone Link can also break the pairing, so the phone looks paired but cannot be reached. The app then shows **Par igen**. It closes Phone Link, removes the broken pairing from Windows and pairs the phone again. You only make the phone forget the PC and confirm the code. Your conversations are kept. You can also choose **Par igen** in the phone's menu in the guide.
+Phone Link can also break the pairing, so the phone looks paired but cannot be reached. The app then shows **Pair again**. It closes Phone Link, removes the broken pairing from Windows and pairs the phone again. You only make the phone forget the PC and confirm the code. Your conversations are kept. You can also choose **Pair again** in the phone's menu in the guide.
 
 ## Keyboard shortcuts
 
@@ -134,7 +135,7 @@ Ruvan Fernando and Claude (Anthropic).
 dotnet build
 ```
 
-The version number is set in `Directory.Build.props`. The app shows it, with the commit it was built from, under **Om iPhoneLink**: the info button at the bottom left, or the tray icon's menu.
+The version number is set in `Directory.Build.props`. The app shows it, with the commit it was built from, under **About iPhoneLink**: the info button at the bottom left, or the tray icon's menu.
 
 ### Publish a new version
 

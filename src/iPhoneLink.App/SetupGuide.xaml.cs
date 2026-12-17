@@ -32,10 +32,10 @@ public sealed partial class StepMark : Grid
         _icon.Visibility = state == StepState.Working ? Visibility.Collapsed : Visibility.Visible;
         (_icon.Glyph, var brush, var name) = state switch
         {
-            StepState.Done => ("", "SystemFillColorSuccessBrush", "Klar"),
-            StepState.Problem => ("", "SystemFillColorCautionBrush", "Mangler"),
-            StepState.Working => ("", "TextFillColorSecondaryBrush", "Arbejder"),
-            _ => ("", "TextFillColorTertiaryBrush", "Venter")
+            StepState.Done => ("", "SystemFillColorSuccessBrush", Strings.Get("SetupGuide.StepDone")),
+            StepState.Problem => ("", "SystemFillColorCautionBrush", Strings.Get("SetupGuide.StepProblem")),
+            StepState.Working => ("", "TextFillColorSecondaryBrush", Strings.Get("SetupGuide.StepWorking")),
+            _ => ("", "TextFillColorTertiaryBrush", Strings.Get("SetupGuide.StepWaiting"))
         };
         _icon.Foreground = (Brush)Application.Current.Resources[brush];
         AutomationProperties.SetName(_icon, name);
@@ -129,8 +129,8 @@ public sealed partial class SetupGuide : ContentDialog
         RadioMark.Set(_radio switch { null => StepState.Working, RadioStatus.On => StepState.Done, _ => StepState.Problem });
         RadioText.Text = _radio switch
         {
-            RadioStatus.Off => "Bluetooth er slået fra.",
-            RadioStatus.Missing => "Pc'en har ikke Bluetooth. Tilslut en Bluetooth-adapter for at bruge iPhoneLink.",
+            RadioStatus.Off => Strings.Get("SetupGuide.BluetoothOff"),
+            RadioStatus.Missing => Strings.Get("SetupGuide.BluetoothMissing"),
             _ => ""
         };
         Show(RadioText, RadioText.Text != "");
@@ -156,8 +156,8 @@ public sealed partial class SetupGuide : ContentDialog
         Show(BusyStep, links.Any(l => l.State == LinkState.Busy));
         BusyMark.Set(StepState.Problem);
         DoneBar.IsOpen = ready && !adding && !_pairing;
-        DoneBar.Message = links.Count == 1 ? $"iPhoneLink er forbundet til {links[0].Name}." : "iPhoneLink er forbundet til alle dine telefoner.";
-        CloseButtonText = DoneBar.IsOpen ? "Færdig" : "Luk";
+        DoneBar.Message = links.Count == 1 ? Strings.Format("SetupGuide.ConnectedToOne", links[0].Name) : Strings.Get("SetupGuide.ConnectedToAll");
+        CloseButtonText = Strings.Get(DoneBar.IsOpen ? "SetupGuide.Done" : "SetupGuide.Close");
     }
 
     /// <summary>Keeps the cards that are there, so a name being typed is not lost. Phones no longer in use come last, as they can be removed too.</summary>
@@ -257,7 +257,7 @@ public sealed partial class SetupGuide : ContentDialog
     /// <summary>Returns what went wrong, or null if the phone is paired now.</summary>
     private async Task<string?> PairAsync(string id, string name)
     {
-        PairingText.Text = $"Parrer med {name}...";
+        PairingText.Text = Strings.Format("SetupGuide.Pairing", name);
         Update(); // also stops the search, which would slow the pairing down
         DevicePairingResultStatus status;
         try { status = await PhonePairing.PairAsync(id, ConfirmCodeAsync); }
@@ -266,9 +266,9 @@ public sealed partial class SetupGuide : ContentDialog
         return status switch
         {
             DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired => null,
-            DevicePairingResultStatus.RejectedByHandler or DevicePairingResultStatus.ConnectionRejected => "Parringen blev afvist. Prøv en gang til.",
-            DevicePairingResultStatus.AuthenticationTimeout => "Det tog for lang tid. Prøv igen, og godkend koden på begge enheder.",
-            _ => "Parringen lykkedes ikke. Tjek, at telefonen har glemt denne pc, og prøv igen. Du kan også parre den i Windows' indstillinger."
+            DevicePairingResultStatus.RejectedByHandler or DevicePairingResultStatus.ConnectionRejected => Strings.Get("SetupGuide.PairingRejected"),
+            DevicePairingResultStatus.AuthenticationTimeout => Strings.Get("SetupGuide.PairingTimedOut"),
+            _ => Strings.Get("SetupGuide.PairingFailed")
         };
     }
 
@@ -289,21 +289,21 @@ public sealed partial class SetupGuide : ContentDialog
         _pairing = true;
         _adding = false;
         var phone = card.Phone;
-        PairingText.Text = $"Leder efter {phone.Name}. Hold siden med Bluetooth åben på telefonen...";
+        PairingText.Text = Strings.Format("SetupGuide.LookingFor", phone.Name);
         Update();
         PairingText.StartBringIntoView();
         string? problem;
         try
         {
             MainWindow.ClosePhoneLink(); // it would take the phone again
-            if (!await PhonePairing.ForgetAsync(phone.Device)) problem = "Windows ville ikke slippe den gamle parring. Fjern telefonen i Windows' indstillinger under Bluetooth og enheder, og prøv igen.";
-            else if (!await PhonePairing.WaitForAsync(phone.Device, TimeSpan.FromMinutes(1), _stop.Token)) problem = $"Pc'en kunne ikke finde {phone.Name}. Tjek, at siden med Bluetooth er åben på telefonen, og prøv igen.";
+            if (!await PhonePairing.ForgetAsync(phone.Device)) problem = Strings.Get("SetupGuide.ForgetFailed");
+            else if (!await PhonePairing.WaitForAsync(phone.Device, TimeSpan.FromMinutes(1), _stop.Token)) problem = Strings.Format("SetupGuide.PhoneNotFound", phone.Name);
             else problem = await PairAsync(phone.Device, phone.Name);
         }
-        catch (Exception) { problem = "Det lykkedes ikke. Tjek, at Bluetooth er slået til, og prøv igen."; }
+        catch (Exception) { problem = Strings.Get("SetupGuide.RepairFailed"); }
         if (problem is null)
         {
-            PairingText.Text = $"Parret. Forbinder til {phone.Name}...";
+            PairingText.Text = Strings.Format("SetupGuide.PairedConnecting", phone.Name);
             Update();
             // It is busy right after pairing, so it is asked a few times.
             for (var i = 0; i < 10 && !_closed && _links.Find(phone.Id) is { State: LinkState.PhoneNotFound or LinkState.OutOfReach or LinkState.Disconnected } link; i++)

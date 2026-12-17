@@ -30,9 +30,9 @@
         </StackPanel>
 
         <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
-            <InfoBar x:Name="UpdateBar" Margin="12,4,12,8" Severity="Informational" Message="Den installeres, når du afslutter appen. Dine beskeder og kladder bliver, hvor de er.">
+            <InfoBar x:Name="UpdateBar" Margin="12,4,12,8" Severity="Informational" Message="{local:Translate Key=Update.ReadyText}">
                 <InfoBar.ActionButton>
-                    <Button Content="Genstart nu" Click="Update_Click" />
+                    <Button Content="{local:Translate Key=Update.RestartNow}" Click="Update_Click" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar x:Name="HelpBar" Margin="12,4,12,8" IsClosable="False" CloseButtonClick="HelpBar_CloseButtonClick">
@@ -64,25 +64,25 @@
                             </Path.Stroke>
                         </Path>
                     </Viewbox>
-                    <TextBlock Text="Beskeder" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock Text="{local:Translate Key=MainWindow.Messages}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
                 </StackPanel>
                 <Button x:Name="ToggleButton" Width="36" Height="36" Padding="0" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="TogglePanel_Click"
-                        AutomationProperties.Name="Fold panelet sammen eller ud" ToolTipService.ToolTip="Fold panelet sammen eller ud">
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.TogglePanel}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.TogglePanel}">
                     <FontIcon Glyph="&#xE700;" FontSize="14" />
                 </Button>
             </Grid>
             <Button x:Name="NewButton" Grid.Row="1" Height="40" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NewMessage_Click"
-                    AutomationProperties.Name="Ny besked" ToolTipService.ToolTip="Ny besked (Ctrl+N)">
+                    AutomationProperties.Name="{local:Translate Key=MainWindow.NewMessage}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.NewMessageTip}">
                 <Button.KeyboardAccelerators>
                     <KeyboardAccelerator Key="N" Modifiers="Control" />
                 </Button.KeyboardAccelerators>
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <FontIcon Glyph="&#xE70F;" FontSize="16" />
-                    <TextBlock Text="Ny besked" FontSize="15" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" />
+                    <TextBlock Text="{local:Translate Key=MainWindow.NewMessage}" FontSize="15" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" />
                 </StackPanel>
             </Button>
             <Grid Grid.Row="2" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
-                <TextBox x:Name="SearchBox" Height="40" Padding="40,9,8,0" PlaceholderText="Søg i samtaler" TextChanged="SearchBox_TextChanged" AutomationProperties.Name="Søg i samtaler" />
+                <TextBox x:Name="SearchBox" Height="40" Padding="40,9,8,0" PlaceholderText="{local:Translate Key=MainWindow.Search}" TextChanged="SearchBox_TextChanged" AutomationProperties.Name="{local:Translate Key=MainWindow.Search}" />
                 <FontIcon Glyph="&#xE721;" FontSize="16" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
             </Grid>
@@ -90,7 +90,7 @@
             <Grid x:Name="FilterRow" Grid.Row="3" Margin="-4,-6,0,-6" Visibility="Collapsed">
                 <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"
                               Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
-                    <SelectorBar x:Name="FilterBar" SelectionChanged="FilterBar_SelectionChanged" AutomationProperties.Name="Vis samtaler fra" />
+                    <SelectorBar x:Name="FilterBar" SelectionChanged="FilterBar_SelectionChanged" AutomationProperties.Name="{local:Translate Key=MainWindow.Filter}" />
                 </ScrollViewer>
             </Grid>
             <ListView x:Name="ConversationList" Grid.Row="4" Margin="-4,0" SelectionMode="Single"
@@ -174,11 +174,11 @@
                 <TextBlock x:Name="StatusText" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
                 <Button Grid.Column="2" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="Setup_Click"
                         Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}"
-                        AutomationProperties.Name="Opsæt telefoner" ToolTipService.ToolTip="Opsæt telefoner">
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.SetUp}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.SetUp}">
                     <FontIcon Glyph="&#xE8EA;" FontSize="16" />
                 </Button>
                 <Button Grid.Column="3" Width="32" Height="32" Padding="0" Style="{StaticResource QuietButton}" Click="About_Click"
-                        AutomationProperties.Name="Om iPhoneLink" ToolTipService.ToolTip="Om iPhoneLink">
+                        AutomationProperties.Name="{local:Translate Key=MainWindow.About}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.About}">
                     <FontIcon Glyph="&#xE946;" FontSize="16" />
                 </Button>
             </Grid>
@@ -217,14 +217,14 @@
                         <TextBlock x:Name="HitText" VerticalAlignment="Center" Margin="0,0,4,0" AutomationProperties.LiveSetting="Polite"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <Button Width="32" Height="32" Padding="0" AllowFocusOnInteraction="False" Click="PreviousHit_Click"
-                                AutomationProperties.Name="Forrige hit" ToolTipService.ToolTip="Forrige hit (Shift+F3)">
+                                AutomationProperties.Name="{local:Translate Key=MainWindow.PreviousHit}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.PreviousHitTip}">
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="F3" Modifiers="Shift" />
                             </Button.KeyboardAccelerators>
                             <FontIcon Glyph="&#xE70E;" FontSize="12" />
                         </Button>
                         <Button Width="32" Height="32" Padding="0" AllowFocusOnInteraction="False" Click="NextHit_Click"
-                                AutomationProperties.Name="Næste hit" ToolTipService.ToolTip="Næste hit (F3)">
+                                AutomationProperties.Name="{local:Translate Key=MainWindow.NextHit}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.NextHitTip}">
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="F3" />
                             </Button.KeyboardAccelerators>
@@ -232,7 +232,7 @@
                         </Button>
                     </StackPanel>
                     <Button Grid.Column="3" Width="40" Height="40" Padding="0" VerticalAlignment="Center" Style="{StaticResource QuietButton}"
-                            AutomationProperties.Name="Flere valg" ToolTipService.ToolTip="Flere valg">
+                            AutomationProperties.Name="{local:Translate Key=MainWindow.MoreOptions}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.MoreOptions}">
                         <FontIcon Glyph="&#xE712;" FontSize="18" />
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="HeaderMenu_Opening">
@@ -241,7 +241,7 @@
                                         <FontIcon x:Name="HeaderPinIcon" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem x:Name="HeaderMembers" Text="Ret medlemmer" Click="Members_Click">
+                                <MenuFlyoutItem x:Name="HeaderMembers" Text="{local:Translate Key=MainWindow.EditMembers}" Click="Members_Click">
                                     <MenuFlyoutItem.Icon>
                                         <FontIcon Glyph="&#xE716;" />
                                     </MenuFlyoutItem.Icon>
@@ -260,14 +260,14 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="FromBox" Header="Fra" SelectionChanged="FromBox_SelectionChanged" MinWidth="140" MaxWidth="220">
+                    <ComboBox x:Name="FromBox" Header="{local:Translate Key=MainWindow.From}" SelectionChanged="FromBox_SelectionChanged" MinWidth="140" MaxWidth="220">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="local:PhoneLink">
                                 <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <AutoSuggestBox x:Name="RecipientBox" Grid.Column="1" Header="Til" PlaceholderText="Skriv et navn eller nummer, og tryk Enter"
+                    <AutoSuggestBox x:Name="RecipientBox" Grid.Column="1" Header="{local:Translate Key=MainWindow.To}" PlaceholderText="{local:Translate Key=MainWindow.RecipientHint}"
                                     TextMemberPath="Name"
                                     TextChanged="RecipientBox_TextChanged" QuerySubmitted="RecipientBox_QuerySubmitted">
                         <AutoSuggestBox.ItemTemplate>
@@ -324,7 +324,7 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{x:Bind Side}">
                                     <TextBlock Text="{x:Bind Info, Mode=OneWay}" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <HyperlinkButton Content="Prøv igen" Tag="{x:Bind Id}" Click="Retry_Click" Padding="6,2" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}"
+                                    <HyperlinkButton Content="{local:Translate Key=MainWindow.TryAgain}" Tag="{x:Bind Id}" Click="Retry_Click" Padding="6,2" FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}"
                                                      Visibility="{x:Bind RetryVisibility, Mode=OneWay}" />
                                 </StackPanel>
                             </StackPanel>
@@ -333,7 +333,7 @@
                 </ListView.ItemTemplate>
             </ListView>
             <TextBlock x:Name="EmptyText" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Vælg en samtale, eller start en ny besked." />
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{local:Translate Key=MainWindow.Empty}" />
 
             <Grid Grid.Row="2" Padding="20,10,20,20" ColumnSpacing="10" RowSpacing="10">
                 <Grid.RowDefinitions>
@@ -352,18 +352,18 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="iPhonen fortæller ikke, præcis hvem der er med i gruppen. Vælg dem én gang, så kan du skrive her." />
-                        <Button Grid.Column="1" Content="Vælg medlemmer" Style="{ThemeResource AccentButtonStyle}" Click="Members_Click" />
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{local:Translate Key=MainWindow.MembersUnknown}" />
+                        <Button Grid.Column="1" Content="{local:Translate Key=MainWindow.ChooseMembers}" Style="{ThemeResource AccentButtonStyle}" Click="Members_Click" />
                     </Grid>
                 </Border>
                 <!-- Android does not let the PC send in an RCS group -->
                 <TextBlock x:Name="OutsideGroupText" Grid.ColumnSpan="2" Margin="2,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="Din besked når frem til alle, men den kan lande uden for gruppen hos dem. Svar fra telefonen, hvis den skal stå i gruppen." />
-                <TextBox x:Name="Composer" Grid.Row="1" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" PlaceholderText="Skriv en besked" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="160" Padding="14,11,10,10"
+                           Text="{local:Translate Key=MainWindow.OutsideGroup}" />
+                <TextBox x:Name="Composer" Grid.Row="1" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" PlaceholderText="{local:Translate Key=MainWindow.Composer}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="160" Padding="14,11,10,10"
                          IsSpellCheckEnabled="True" TextChanged="Composer_TextChanged" PreviewKeyDown="Composer_PreviewKeyDown"
-                         AutomationProperties.Name="Skriv en besked" />
+                         AutomationProperties.Name="{local:Translate Key=MainWindow.Composer}" />
                 <Button x:Name="SendButton" Grid.Row="1" Grid.Column="1" Width="48" Height="44" Padding="0" Style="{ThemeResource AccentButtonStyle}"
-                        VerticalAlignment="Bottom" Click="Send_Click" AutomationProperties.Name="Send" ToolTipService.ToolTip="Send (Enter)">
+                        VerticalAlignment="Bottom" Click="Send_Click" AutomationProperties.Name="{local:Translate Key=MainWindow.Send}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.SendTip}">
                     <FontIcon Glyph="&#xE724;" FontSize="18" />
                 </Button>
             </Grid>

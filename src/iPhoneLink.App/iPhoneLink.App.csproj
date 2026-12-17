@@ -22,6 +22,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Every file in Languages is a language: see Languages/README.md. -->
+    <EmbeddedResource Include="Languages\*.json" LogicalName="Languages.%(Filename).json" />
     <ProjectReference Include="..\iPhoneLink.Core\iPhoneLink.Core.csproj" />
     <ProjectReference Include="..\iPhoneLink.Data\iPhoneLink.Data.csproj" />
     <ProjectReference Include="..\iPhoneLink.Bluetooth\iPhoneLink.Bluetooth.csproj" />

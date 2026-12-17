@@ -21,6 +21,8 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private static readonly TimeSpan[] RetryDelays = [.. new[] { 2, 5, 10, 30 }.Select(s => TimeSpan.FromSeconds(s))];
     private const int ImportStep = 20, MaxNotifications = 5;
     private const ushort MaxHistory = 1000, PageSize = 100;
+    /// <summary>The address of a sender the phone does not name. It is stored and part of keys, so it is the same in every language; the app translates it when it is shown.</summary>
+    public const string UnknownSender = "Ukendt";
     private static readonly TimeSpan LookBackInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan WatchAgainAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
@@ -209,7 +211,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     // Handles may be reused in a new session, so a message is recognised by its content.
     private string InboxKey(MapMessageInfo info) => $"{phone}:{SenderOf(info)}\n{info.DateTime}\n{info.Subject}";
     private string? SentKey(MapMessageInfo info) => info.RecipientAddress is { Length: > 0 } recipient ? $"{phone}:sent\n{recipient}\n{info.DateTime}\n{info.Subject}" : null;
-    private static string SenderOf(MapMessageInfo info) => info.SenderAddress is { Length: > 0 } a ? a : info.SenderName is { Length: > 0 } n ? n : "Ukendt";
+    private static string SenderOf(MapMessageInfo info) => info.SenderAddress is { Length: > 0 } a ? a : info.SenderName is { Length: > 0 } n ? n : UnknownSender;
 
     /// <summary>A long history takes minutes to fetch. Meanwhile the user can see what is there and send messages.</summary>
     private async Task PauseImportAsync(MapClient map, CancellationTokenSource timeout, CancellationToken ct)

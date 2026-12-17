@@ -44,8 +44,11 @@ public static class GroupAddress
     public static IReadOnlyList<string> NamesOf(string unknown) =>
         !IsUnknown(unknown) || unknown.StartsWith(Name) || unknown.StartsWith(Count) ? [] : unknown[1..].Split(';');
 
+    /// <summary>The title of a group the phone only gave the size of, given how many people it has with the user. Set by the app in the user's language.</summary>
+    public static Func<int, string> TitleOfSize { get; set; } = people => $"Group of {people} people";
+
     internal static string TitleOf(string unknown) =>
-        NameOf(unknown) ?? (unknown.StartsWith(Count) ? $"Gruppe med {SizeOf(unknown) + 1} personer" : string.Join(", ", NamesOf(unknown)));
+        NameOf(unknown) ?? (unknown.StartsWith(Count) ? TitleOfSize(SizeOf(unknown)!.Value + 1) : string.Join(", ", NamesOf(unknown)));
 }
 
 /// <summary>What an iPhone writes under the sender's name when a message belongs to a group, such as "Til dig og Anna Jensen" or the group's own name.</summary>

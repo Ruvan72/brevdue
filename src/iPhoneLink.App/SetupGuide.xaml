@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:iPhoneLink.App"
     xmlns:bt="using:iPhoneLink.Bluetooth"
-    Title="Opsæt telefoner"
-    CloseButtonText="Luk">
+    Title="{local:Translate Key=SetupGuide.Title}"
+    CloseButtonText="{local:Translate Key=SetupGuide.Close}">
     <ContentDialog.Resources>
         <Style x:Key="StepGrid" TargetType="Grid">
             <Setter Property="ColumnSpacing" Value="12" />
@@ -18,10 +18,10 @@
     <ScrollViewer Padding="0,0,16,0" Margin="0,0,-16,0" VerticalScrollBarVisibility="Auto">
     <StackPanel Width="440" Spacing="20">
 
-        <Button x:Name="AddButton" Style="{ThemeResource AccentButtonStyle}" Click="Add_Click" AutomationProperties.Name="Tilføj en telefon mere">
+        <Button x:Name="AddButton" Style="{ThemeResource AccentButtonStyle}" Click="Add_Click" AutomationProperties.Name="{local:Translate Key=SetupGuide.AddPhone}">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon Glyph="&#xE710;" FontSize="14" />
-                <TextBlock Text="Tilføj en telefon mere" />
+                <TextBlock Text="{local:Translate Key=SetupGuide.AddPhone}" />
             </StackPanel>
         </Button>
 
@@ -33,9 +33,9 @@
             </Grid.ColumnDefinitions>
             <local:StepMark x:Name="RadioMark" />
             <StackPanel Grid.Column="1" Spacing="8">
-                <TextBlock Text="Bluetooth på pc'en" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Text="{local:Translate Key=SetupGuide.BluetoothStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <TextBlock x:Name="RadioText" Style="{StaticResource Hint}" />
-                <Button x:Name="TurnOnButton" Content="Slå Bluetooth til" Click="TurnOn_Click" />
+                <Button x:Name="TurnOnButton" Content="{local:Translate Key=SetupGuide.TurnOnBluetooth}" Click="TurnOn_Click" />
             </StackPanel>
         </Grid>
 
@@ -47,12 +47,12 @@
             </Grid.ColumnDefinitions>
             <local:StepMark x:Name="PairMark" />
             <StackPanel Grid.Column="1" Spacing="8">
-                <TextBlock Text="Dine telefoner" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Text="{local:Translate Key=SetupGuide.PhonesStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                 <!-- Paired with the PC already, but not used by the app -->
                 <StackPanel x:Name="KnownPanel" Spacing="8">
-                    <TextBlock Style="{StaticResource Hint}" Text="Allerede parret med pc'en. Vælg den, du vil bruge:" />
-                    <ListView x:Name="KnownList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Known_ItemClick" AutomationProperties.Name="Parrede telefoner">
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Translate Key=SetupGuide.AlreadyPaired}" />
+                    <ListView x:Name="KnownList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Known_ItemClick" AutomationProperties.Name="{local:Translate Key=SetupGuide.PairedPhones}">
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="bt:PairedDevice">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
@@ -66,9 +66,9 @@
 
                 <StackPanel x:Name="SearchPanel" Spacing="8">
                     <TextBlock Style="{StaticResource Hint}"
-                               Text="Åbn Indstillinger &gt; Bluetooth på din iPhone eller Android-telefon, og lad siden være åben. Vælg derefter telefonen her, når den dukker op:" />
+                               Text="{local:Translate Key=SetupGuide.OpenBluetoothOnPhone}" />
                     <ListView x:Name="NearbyList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Nearby_ItemClick" MaxHeight="180"
-                              AutomationProperties.Name="Enheder i nærheden">
+                              AutomationProperties.Name="{local:Translate Key=SetupGuide.NearbyDevices}">
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="bt:NearbyDevice">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
@@ -80,21 +80,21 @@
                     </ListView>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <ProgressRing Width="16" Height="16" />
-                        <TextBlock Text="Søger..." Style="{StaticResource Hint}" />
+                        <TextBlock Text="{local:Translate Key=SetupGuide.Searching}" Style="{StaticResource Hint}" />
                     </StackPanel>
-                    <HyperlinkButton Content="Dukker den ikke op? Par den i Windows' indstillinger" Padding="0" Click="Settings_Click" />
-                    <HyperlinkButton x:Name="CancelPairButton" Content="Fortryd" Padding="0" Click="CancelPair_Click" />
+                    <HyperlinkButton Content="{local:Translate Key=SetupGuide.PairInWindows}" Padding="0" Click="Settings_Click" />
+                    <HyperlinkButton x:Name="CancelPairButton" Content="{local:Translate Key=SetupGuide.CancelAdd}" Padding="0" Click="CancelPair_Click" />
                 </StackPanel>
 
                 <TextBlock x:Name="PairingText" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
 
                 <StackPanel x:Name="CodePanel" Spacing="8">
-                    <TextBlock Text="Viser telefonen den samme kode?" />
+                    <TextBlock Text="{local:Translate Key=SetupGuide.SameCode}" />
                     <TextBlock x:Name="CodeText" Style="{StaticResource TitleTextBlockStyle}" CharacterSpacing="100" AutomationProperties.LiveSetting="Assertive" />
-                    <TextBlock Text="Godkend også koden på telefonen." Style="{StaticResource Hint}" />
+                    <TextBlock Text="{local:Translate Key=SetupGuide.ConfirmCodeOnPhone}" Style="{StaticResource Hint}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Ja, koden passer" Style="{ThemeResource AccentButtonStyle}" Click="CodeYes_Click" />
-                        <Button Content="Nej" Click="CodeNo_Click" />
+                        <Button Content="{local:Translate Key=SetupGuide.CodeMatches}" Style="{ThemeResource AccentButtonStyle}" Click="CodeYes_Click" />
+                        <Button Content="{local:Translate Key=SetupGuide.CodeDiffers}" Click="CodeNo_Click" />
                     </StackPanel>
                 </StackPanel>
 
@@ -111,15 +111,15 @@
             </Grid.ColumnDefinitions>
             <local:StepMark x:Name="BusyMark" />
             <StackPanel Grid.Column="1" Spacing="8">
-                <TextBlock Text="Luk Microsoft Phone Link" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock Style="{StaticResource Hint}" Text="Et andet program bruger forbindelsen til telefonen. Det er som regel Phone Link." />
-                <Button Content="Luk Phone Link" Click="ClosePhoneLink_Click" />
+                <TextBlock Text="{local:Translate Key=SetupGuide.ClosePhoneLinkStep}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Style="{StaticResource Hint}" Text="{local:Translate Key=SetupGuide.PhoneLinkInTheWay}" />
+                <Button Content="{local:Translate Key=SetupGuide.ClosePhoneLink}" Click="ClosePhoneLink_Click" />
             </StackPanel>
         </Grid>
 
-        <CheckBox x:Name="AutostartBox" Content="Start iPhoneLink, når jeg logger på Windows" Click="Autostart_Click" />
+        <CheckBox x:Name="AutostartBox" Content="{local:Translate Key=SetupGuide.Autostart}" Click="Autostart_Click" />
 
-        <InfoBar x:Name="DoneBar" Severity="Success" IsClosable="False" Title="Alt er klar" />
+        <InfoBar x:Name="DoneBar" Severity="Success" IsClosable="False" Title="{local:Translate Key=SetupGuide.AllReady}" />
     </StackPanel>
     </ScrollViewer>
 </ContentDialog>

@@ -14,6 +14,7 @@ public partial class App : Application
 
     private const string ShowSignal = @"Local\iPhoneLink.Show", QuitSignal = @"Local\iPhoneLink.Quit";
     public const string BackgroundArgument = "--background";
+    private const string DemoArgument = "--demo", RestartArgument = "--restart";
 
     private EventWaitHandle? _showSignal, _quitSignal;
     private MainWindow? _window;
@@ -27,9 +28,12 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var arguments = Environment.GetCommandLineArgs();
+        Strings.Load(Folder, arguments.SkipWhile(a => a != "--language").Skip(1).FirstOrDefault());
+        GroupAddress.TitleOfSize = people => Strings.Format("GroupAddress.TitleOfSize", people);
         if (arguments.Contains("--uninstall"))
             Environment.Exit(Uninstall(deleteData: arguments.Contains("--delete-data")) ? 0 : 1);
-        var demo = arguments.Contains("--demo");
+        WaitForRestart(arguments);
+        var demo = arguments.Contains(DemoArgument);
         var background = arguments.Contains(BackgroundArgument); // started with Windows: stay in the tray
         if (!demo)
         {
@@ -54,7 +58,9 @@ public partial class App : Application
             {
                 links.Dispose();
                 updater.Dispose();
-                if (update is not UpdateAtExit.No) updater.Install(update is UpdateAtExit.AndRestart ? "" : null);
+                if (update is UpdateAtExit.Yes or UpdateAtExit.AndRestart) updater.Install(update is UpdateAtExit.AndRestart ? "" : null);
+                if (update is UpdateAtExit.Restart)
+                    Process.Start(Environment.ProcessPath!, demo ? [DemoArgument, RestartArgument, $"{Environment.ProcessId}"] : [RestartArgument, $"{Environment.ProcessId}"])?.Dispose();
                 Environment.Exit(0);
             };
             links.Start();
@@ -68,12 +74,26 @@ public partial class App : Application
         {
             LogError(e);
             var refused = e is UnauthorizedAccessException or IOException or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 8 or 14 };
-            MessageBox(0, refused
-                ? $"iPhoneLink kan ikke skrive i den fil, dine beskeder ligger i. Beskederne er ikke slettet.\n\nGenstart pc'en, og prøv igen. Hjælper det ikke, så tjek, om dit antivirusprogram blokerer iPhoneLink. Filen ligger her:\n{Folder}\n\n{e.Message}"
-                : $"iPhoneLink kunne ikke starte.\n\n{e.Message}", "iPhoneLink", 0x10);
+            MessageBox(0, refused ? Strings.Format("App.CannotWrite", Folder, e.Message) : Strings.Format("App.CannotStart", e.Message), "iPhoneLink", 0x10);
             Environment.Exit(1);
         }
     }
+
+    /// <summary>A restarted copy waits until the one before it has closed, or it would only bring that one to the front.</summary>
+    private static void WaitForRestart(string[] arguments)
+    {
+        var at = Array.IndexOf(arguments, RestartArgument);
+        if (at < 0 || at + 1 >= arguments.Length || !int.TryParse(arguments[at + 1], out var id)) return;
+        try
+        {
+            using var before = Process.GetProcessById(id);
+            before.WaitForExit(TimeSpan.FromSeconds(10));
+        }
+        catch (ArgumentException) { } // closed already
+    }
+
+    /// <summary>The language is read when the app starts, before anything is shown.</summary>
+    public static void ChooseLanguage(string code) => Strings.Choose(Folder, code);
 
     /// <summary>Called by the uninstaller before it removes the program. Returns false if some of the user's data is still there.</summary>
     private static bool Uninstall(bool deleteData)
@@ -126,7 +146,7 @@ public partial class App : Application
         if (File.Exists(path))
             return Convert.ToHexString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser));
         if (File.Exists(Path.Combine(Folder, "messages.db")))
-            throw new InvalidOperationException($"Nøglen til dine beskeder mangler, så de kan ikke åbnes. Læg en kopi af key.bin tilbage i mappen, eller slet messages.db for at begynde forfra:\n{Folder}");
+            throw new InvalidOperationException(Strings.Format("App.KeyMissing", Folder)); // shown to the user
         var key = RandomNumberGenerator.GetBytes(32);
         // Written in full before it gets its name, so a crash cannot leave half a key.
         File.WriteAllBytes(path + ".new", ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));

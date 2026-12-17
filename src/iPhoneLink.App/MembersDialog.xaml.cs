@@ -20,8 +20,8 @@ public sealed partial class MembersDialog : ContentDialog
         var unknown = GroupAddress.IsUnknown(address);
         _size = unknown ? GroupAddress.SizeOf(address) : null;
         var names = GroupAddress.NamesOf(address);
-        IntroText.Text = "Vælg alle andre end dig selv. Det, du skriver i gruppen, bliver sendt til dem, der står her."
-            + (names.Count > 0 ? $"\n\niPhonen viser: {string.Join(", ", names)}" : "");
+        IntroText.Text = Strings.Get("MembersDialog.Intro")
+            + (names.Count > 0 ? "\n\n" + Strings.Format("MembersDialog.PhoneShows", string.Join(", ", names)) : "");
         MemberList.ItemsSource = _members;
         // Those who are known already: the members, or the people who have written and the names that have a single number.
         foreach (var member in unknown ? store.GetSenders(store.KeyFor(phone, address)).Concat(names.Select(n => store.FindNumber(phone, n)).OfType<string>()) : GroupAddress.MembersOf(address))
@@ -44,10 +44,10 @@ public sealed partial class MembersDialog : ContentDialog
         CountText.Text = missing switch
         {
             0 => "",
-            > 0 when _size is null => "En gruppe har mindst to andre end dig.",
-            1 => "Du mangler at tilføje 1 person.",
-            > 0 => $"Du mangler at tilføje {missing} personer.",
-            _ => $"iPhonen viser kun {_size} andre end dig. Fjern {-missing}."
+            > 0 when _size is null => Strings.Get("MembersDialog.AtLeastTwo"),
+            1 => Strings.Get("MembersDialog.Missing.One"),
+            > 0 => Strings.Format("MembersDialog.Missing.Many", missing),
+            _ => Strings.Format("MembersDialog.TooMany", _size, -missing)
         };
     }
 

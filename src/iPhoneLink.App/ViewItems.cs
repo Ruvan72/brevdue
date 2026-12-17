@@ -12,19 +12,21 @@ namespace iPhoneLink.App;
 public static partial class Display
 {
     /// <summary>The phone replaces media with a fixed text, because it does not share the content. An MMS can also have text of its own.</summary>
-    public static string Text(string text) => AttachmentText().Replace(text, "📷 Billede eller fil. Åbn på telefonen");
+    public static string Text(string text) => AttachmentText().Replace(text, _ => Strings.Get("Display.Attachment")); // as is: a $ in a translation is not a substitution
 
-    public static string Time(DateTimeOffset time) =>
-        time.Date == DateTime.Today ? time.ToString("HH:mm")
-        : time.Date > DateTime.Today.AddDays(-7) && time.Date < DateTime.Today ? time.ToString("ddd HH:mm", Danish)
-        : time.ToString("d. MMM yyyy HH:mm", Danish);
+    /// <summary>A sender the phone does not name is stored as <see cref="SyncService.UnknownSender"/>, and shown in the user's language.</summary>
+    public static string Address(string address) => address == SyncService.UnknownSender ? Strings.Get("Display.UnknownSender") : address;
+
+    // Each language has its own date and time patterns, so a translator controls the order. The time is always 24-hour.
+    public static string Time(DateTimeOffset time) => time.ToString(Strings.Get(
+        time.Date == DateTime.Today ? "Display.TimeToday"
+        : time.Date > DateTime.Today.AddDays(-7) && time.Date < DateTime.Today ? "Display.TimeThisWeek"
+        : "Display.TimeOlder"), Strings.Culture);
 
     public static string Day(DateTimeOffset time) =>
-        time.Date == DateTime.Today ? "I dag"
-        : time.Date == DateTime.Today.AddDays(-1) ? "I går"
-        : time.ToString(time.Year == DateTime.Today.Year ? "dddd d. MMMM" : "d. MMMM yyyy", Danish);
-
-    private static readonly System.Globalization.CultureInfo Danish = new("da-DK");
+        time.Date == DateTime.Today ? Strings.Get("Display.Today")
+        : time.Date == DateTime.Today.AddDays(-1) ? Strings.Get("Display.Yesterday")
+        : time.ToString(Strings.Get(time.Year == DateTime.Today.Year ? "Display.DayThisYear" : "Display.DayOlder"), Strings.Culture);
 
     [GeneratedRegex(@"^Attachment: \d+ \w+$", RegexOptions.Multiline)]
     private static partial Regex AttachmentText();
@@ -60,18 +62,19 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
     /// <summary>Each phone has its own color.</summary>
     public static Brush PhoneBrushOf(int phone) => (Brush)Application.Current.Resources[$"Phone{(phone - 1) % 4 + 1}Brush"];
     public string Key => Source.Key;
-    public string Title => Source.Title;
+    public string Title => Source.Address == SyncService.UnknownSender ? Display.Address(Source.Title) : Source.Title;
     /// <summary>Initials make no sense for a bare number.</summary>
     public static string InitialsOf(string title) => title.Any(char.IsLetter) ? title : "";
     public bool IsGroup => GroupAddress.IsGroup(Source.Address);
-    public string InitialsName => InitialsOf(Source.Title);
+    public string InitialsName => InitialsOf(Title);
     public ImageSource? Photo { get; }
     /// <summary>As it was when the row was made, so it is seen to differ after midnight.</summary>
     public string Time { get; }
-    public string Preview => (Source.Draft != "" ? "Kladde: " + Source.Draft : LastSender + Display.Text(Source.LastText)).ReplaceLineEndings(" ");
+    public string Preview => (Source.Draft != "" ? Strings.Format("ConversationItem.Draft", Source.Draft) : LastSender + Display.Text(Source.LastText)).ReplaceLineEndings(" ");
     /// <summary>The first name is enough to tell who wrote last in a group.</summary>
-    private string LastSender => Source.LastSender == "" ? "" : (Source.LastSender.Any(char.IsLetter) ? Source.LastSender.Split(' ')[0] : Source.LastSender) + ": ";
-    public static string PinTextOf(bool pinned) => pinned ? "Frigør fra toppen" : "Fastgør øverst";
+    private string LastSender => Source.LastSender == "" ? "" : FirstNameOf(Display.Address(Source.LastSender)) + ": ";
+    private static string FirstNameOf(string sender) => sender.Any(char.IsLetter) ? sender.Split(' ')[0] : sender;
+    public static string PinTextOf(bool pinned) => Strings.Get(pinned ? "ConversationItem.Unpin" : "ConversationItem.Pin");
     public static string PinGlyphOf(bool pinned) => pinned ? "\uE77A" : "\uE718";
     public string PinText => PinTextOf(Source.Pinned);
     public string PinGlyph => PinGlyphOf(Source.Pinned);
@@ -91,7 +94,14 @@ public sealed partial class ConversationItem : INotifyPropertyChanged
         _selected = selected;
         PropertyChanged?.Invoke(this, new(nameof(TitleWeight)));
     }
-    public string AccessibleName => $"{Title}{(Phone is null ? "" : $" på {Phone.Name}")}{(Source.Pinned ? ", fastgjort" : "")}{(Unread > 0 ? $", {Unread} ulæste" : "")}, {Preview}";
+    /// <summary>What a screen reader says: a list of facts about the conversation, each a whole phrase.</summary>
+    public string AccessibleName => string.Join(", ", new[]
+    {
+        Phone is null ? Title : Strings.Format("ConversationItem.TitleOnPhone", Title, Phone.Name),
+        Source.Pinned ? Strings.Get("ConversationItem.Pinned") : "",
+        Unread == 1 ? Strings.Format("ConversationItem.Unread.One", Unread) : Unread > 1 ? Strings.Format("ConversationItem.Unread.Many", Unread) : "",
+        Preview
+    }.Where(part => part != ""));
 
     public bool SameAs(ConversationItem other) =>
         Source with { Photo = null } == other.Source with { Photo = null } && Phone == other.Phone && ReferenceEquals(Photo, other.Photo) && Time == other.Time;
@@ -124,7 +134,7 @@ public sealed partial class MessageItem(StoredMessage message, StoredMessage? pr
     public Visibility DayVisibility => Day == "" ? Visibility.Collapsed : Visibility.Visible;
     public StoredMessage Source { get; private set; } = message;
     /// <summary>Who wrote it, shown above the first of several messages from the same person in a group.</summary>
-    public string Sender { get; private set; } = message.Sender is null || (message.Sender == previous?.Sender && message.Time.Date == previous.Time.Date) ? "" : message.Name ?? message.Sender;
+    public string Sender { get; private set; } = message.Sender is null || (message.Sender == previous?.Sender && message.Time.Date == previous.Time.Date) ? "" : message.Name ?? Display.Address(message.Sender);
     public Visibility SenderVisibility => Sender == "" ? Visibility.Collapsed : Visibility.Visible;
     public long Id => Source.Id;
     public string Text => Display.Text(Source.Text);
@@ -149,11 +159,11 @@ public sealed partial class MessageItem(StoredMessage message, StoredMessage? pr
 
     private static string InfoOf(StoredMessage message) => Display.Time(message.Time) + message.Status switch
     {
-        MessageStatus.Queued => " · Venter på forbindelse",
-        MessageStatus.Sending => " · Sender...",
-        MessageStatus.Sent => " · Afleveret til telefonen",
-        MessageStatus.Failed => " · Ikke sendt",
-        MessageStatus.Uncertain => " · Måske sendt. Tjek på telefonen, før du prøver igen",
+        MessageStatus.Queued => " · " + Strings.Get("MessageItem.Queued"),
+        MessageStatus.Sending => " · " + Strings.Get("MessageItem.Sending"),
+        MessageStatus.Sent => " · " + Strings.Get("MessageItem.Sent"),
+        MessageStatus.Failed => " · " + Strings.Get("MessageItem.Failed"),
+        MessageStatus.Uncertain => " · " + Strings.Get("MessageItem.Uncertain"),
         _ => ""
     };
 

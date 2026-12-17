@@ -23,7 +23,8 @@ using Windows.System;
 namespace iPhoneLink.App;
 
 /// <summary>The uninstaller also asks the app to quit, and then nothing must be installed.</summary>
-public enum UpdateAtExit { No, Yes, AndRestart }
+/// <summary>What happens when the app closes. Restart only starts it again, for example in another language.</summary>
+public enum UpdateAtExit { No, Yes, AndRestart, Restart }
 
 public sealed partial class MainWindow : Window
 {
@@ -109,7 +110,7 @@ public sealed partial class MainWindow : Window
             AppWindow.Hide();
         };
 
-        var autostart = new ToggleMenuFlyoutItem { Text = "Start med Windows", IsChecked = Autostart.IsEnabled };
+        var autostart = new ToggleMenuFlyoutItem { Text = Strings.Get("Tray.Autostart"), IsChecked = Autostart.IsEnabled };
         // Does the opposite of what the menu showed, even if the setting has been changed in Windows since.
         autostart.Command = new Command(() => Autostart.IsEnabled = !autostart.IsChecked);
         void ShowAutostart() => autostart.IsChecked = Autostart.IsEnabled;
@@ -124,11 +125,11 @@ public sealed partial class MainWindow : Window
             {
                 Items =
                 {
-                    new MenuFlyoutItem { Text = "Åbn iPhoneLink", Command = new Command(ShowWindow) },
-                    new MenuFlyoutItem { Text = "Opsæt telefoner", Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
+                    new MenuFlyoutItem { Text = Strings.Get("Tray.Open"), Command = new Command(ShowWindow) },
+                    new MenuFlyoutItem { Text = Strings.Get("Tray.SetUp"), Command = new Command(() => { ShowWindow(); ShowSetup(); }) },
                     autostart,
-                    new MenuFlyoutItem { Text = "Om iPhoneLink", Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
-                    new MenuFlyoutItem { Text = "Afslut", Command = new Command(() => Quit(UpdateAtExit.Yes)) }
+                    new MenuFlyoutItem { Text = Strings.Get("Tray.About"), Command = new Command(() => { ShowWindow(); ShowAbout(); }) },
+                    new MenuFlyoutItem { Text = Strings.Get("Tray.Quit"), Command = new Command(() => Quit(UpdateAtExit.Yes)) }
                 }
             }
         };
@@ -401,7 +402,7 @@ public sealed partial class MainWindow : Window
             _updatingFilter = true;
             FilterBar.Items.Clear();
             _filterItems.Clear();
-            foreach (var (id, name) in phones.Select(p => (p.Id, p.Name)).Prepend((0, "Alle")))
+            foreach (var (id, name) in phones.Select(p => (p.Id, p.Name)).Prepend((0, Strings.Get("MainWindow.AllPhones"))))
             {
                 var badge = new InfoBadge { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
                 var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(12, 10, 12, 10), Children = { new TextBlock { Text = name }, badge } };
@@ -428,8 +429,8 @@ public sealed partial class MainWindow : Window
             var count = counts.GetValueOrDefault(id);
             badge.Value = count;
             badge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            var name = id == 0 ? "Alle" : _phones[id].Name;
-            AutomationProperties.SetName(item, count > 0 ? $"{name}, {count} ulæste" : name);
+            var name = id == 0 ? Strings.Get("MainWindow.AllPhones") : _phones[id].Name;
+            AutomationProperties.SetName(item, count > 0 ? Strings.Format("MainWindow.PhoneUnread", name, count) : name);
         }
     }
 
@@ -468,7 +469,7 @@ public sealed partial class MainWindow : Window
     private void ShowHits()
     {
         HitBar.Visibility = _hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        HitText.Text = _hits.Count > 0 ? $"{_hit + 1} af {_hits.Count}" : "";
+        HitText.Text = _hits.Count > 0 ? Strings.Format("MainWindow.HitCount", _hit + 1, _hits.Count) : "";
         // Messages outside the screen are marked when they are scrolled into view.
         foreach (var row in MessageList.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
             if (MessageList.ItemFromContainer(row) is MessageItem message) MarkHits(row, message);
@@ -561,7 +562,7 @@ public sealed partial class MainWindow : Window
         (HeaderPin.Text, HeaderPinIcon.Glyph) = (ConversationItem.PinTextOf(pinned), ConversationItem.PinGlyphOf(pinned));
         if (_address is null) return;
         HeaderMembers.Visibility = _store.CanSetMembers(_phone, _address) ? Visibility.Visible : Visibility.Collapsed;
-        HeaderCopy.Text = GroupAddress.IsGroup(_address) ? "Kopiér numre" : "Kopiér nummer";
+        HeaderCopy.Text = GroupAddress.IsGroup(_address) ? Strings.Get("MainWindow.CopyNumbers") : Strings.Get("MainWindow.CopyNumber");
         HeaderCopy.Visibility = GroupAddress.IsUnknown(_address) ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -609,7 +610,7 @@ public sealed partial class MainWindow : Window
         Composer.Text = _store.GetDraft(_key);
         Composer.Select(Composer.Text.Length, 0);
         HeaderAddress.Text = !GroupAddress.IsGroup(address) ? address
-            : GroupAddress.IsUnknown(address) ? "Medlemmerne er ikke valgt endnu" : $"Gruppe med {GroupAddress.MembersOf(address).Count + 1} personer";
+            : GroupAddress.IsUnknown(address) ? Strings.Get("MainWindow.NoMembersYet") : GroupAddress.TitleOfSize(GroupAddress.MembersOf(address).Count + 1);
         Header.Visibility = Visibility.Visible;
         NewHeader.Visibility = Visibility.Collapsed;
         ShowState(); // about this phone
@@ -643,9 +644,9 @@ public sealed partial class MainWindow : Window
         OutsideGroupText.Visibility = canReply && GroupAddress.IsGroup(_address!) && _links.Find(_phone) is { Phone.IsIPhone: false } ? Visibility.Visible : Visibility.Collapsed;
         MembersBar.Visibility = unknown ? Visibility.Visible : Visibility.Collapsed;
         Composer.Visibility = SendButton.Visibility = unknown ? Visibility.Collapsed : Visibility.Visible;
-        Composer.PlaceholderText = _address is not null && !canReply ? "Denne afsender kan ikke besvares"
-            : connected ? "Skriv en besked" : _links.Find(_phone) is { } link ? $"Du kan skrive, når der er kontakt til {link.Name}" 
-            : _store.GetPhones().Any(p => p.Id == _phone && p.InUse) ? "Du kan skrive, når appen har fundet telefonen" : "Telefonen bruges ikke længere";
+        Composer.PlaceholderText = _address is not null && !canReply ? Strings.Get("MainWindow.CannotReply")
+            : connected ? Strings.Get("MainWindow.Composer") : _links.Find(_phone) is { } link ? Strings.Format("MainWindow.WriteWhenConnected", link.Name)
+            : _store.GetPhones().Any(p => p.Id == _phone && p.InUse) ? Strings.Get("MainWindow.WriteWhenFound") : Strings.Get("MainWindow.PhoneNotInUse");
     }
 
     private void SaveDraft()
@@ -743,10 +744,10 @@ public sealed partial class MainWindow : Window
         var links = _links.All;
         var connected = links.Count(l => l.State == LinkState.Connected);
         var problem = links.FirstOrDefault(l => l.State is not (LinkState.Connected or LinkState.Connecting)) ?? links.FirstOrDefault(l => l.State == LinkState.Connecting);
-        StatusText.Text = links.Count == 0 ? (_links.IsSearching ? "Forbinder..." : "Ingen telefon tilføjet")
-            : problem is not null ? $"{problem.Name}: {Describe(problem.State)}"
-            : links.Count == 1 ? $"Forbundet til {links[0].Name}" : $"{links.Count} telefoner forbundet";
-        ToolTipService.SetToolTip(StatusText, string.Join("\n", links.Select(l => $"{l.Name}: {Describe(l.State)}")));
+        StatusText.Text = links.Count == 0 ? (_links.IsSearching ? Strings.Get("MainWindow.Connecting") : Strings.Get("MainWindow.NoPhone"))
+            : problem is not null ? Strings.Format("MainWindow.PhoneState", problem.Name, Describe(problem.State))
+            : links.Count == 1 ? Strings.Format("MainWindow.ConnectedTo", links[0].Name) : Strings.Format("MainWindow.PhonesConnected", links.Count);
+        ToolTipService.SetToolTip(StatusText, string.Join("\n", links.Select(l => Strings.Format("MainWindow.PhoneState", l.Name, Describe(l.State)))));
         StatusDot.Fill = new SolidColorBrush(connected > 0 && connected == links.Count ? Colors.SeaGreen
             : connected > 0 || _links.IsSearching || links.Any(l => l.State == LinkState.Connecting) ? Colors.Orange : Colors.OrangeRed);
         ShowToolTip();
@@ -754,17 +755,17 @@ public sealed partial class MainWindow : Window
         OfferSetup();
     }
 
-    private static string Describe(LinkState state) => state switch
+    private static string Describe(LinkState state) => Strings.Get(state switch
     {
-        LinkState.Connected => "forbundet",
-        LinkState.Connecting => "forbinder...",
-        LinkState.Busy => "forbindelsen er optaget",
-        LinkState.BluetoothMissing => "pc'en har ikke Bluetooth",
-        LinkState.BluetoothOff => "Bluetooth er slået fra",
-        LinkState.PhoneNotFound => "skal parres igen",
-        LinkState.AccessMissing => "mangler tilladelse",
-        _ => "ingen kontakt"
-    };
+        LinkState.Connected => "MainWindow.StateConnected",
+        LinkState.Connecting => "MainWindow.StateConnecting",
+        LinkState.Busy => "MainWindow.StateBusy",
+        LinkState.BluetoothMissing => "MainWindow.StateNoBluetooth",
+        LinkState.BluetoothOff => "MainWindow.StateBluetoothOff",
+        LinkState.PhoneNotFound => "MainWindow.StatePairAgain",
+        LinkState.AccessMissing => "MainWindow.StateNoAccess",
+        _ => "MainWindow.StateNoContact"
+    });
 
     private void ShowHelp(IReadOnlyList<PhoneLink> links, bool anyConnected)
     {
@@ -788,17 +789,17 @@ public sealed partial class MainWindow : Window
         HelpBar.IsClosable = contactsHelp;
         (HelpBar.Title, HelpBar.Message, HelpButton.Content) = _helpPhone?.State switch
         {
-            null when links.Count == 0 => ("Tilføj din telefon", "Guiden viser dig trin for trin, hvordan du forbinder en iPhone eller Android-telefon.", "Åbn guiden"),
+            null when links.Count == 0 => (Strings.Get("MainWindow.AddPhoneTitle"), Strings.Get("MainWindow.AddPhoneText"), Strings.Get("MainWindow.OpenGuide")),
             null => ("", "", ""),
-            LinkState.Busy => ("Et andet program bruger forbindelsen", $"Det er som regel Microsoft Phone Link. Luk det for at bruge {name} her.", "Luk Phone Link"),
-            LinkState.PhoneNotFound => ($"{name} skal parres igen", "Parringen med pc'en er gået i stykker. Det kan ske, hvis Phone Link har været åben. Dine beskeder er her stadig.", "Par igen"),
-            LinkState.BluetoothMissing => ("Pc'en har ikke Bluetooth", "iPhoneLink taler med telefonen over Bluetooth. Tilslut en Bluetooth-adapter for at bruge appen.", "Prøv igen"),
-            LinkState.BluetoothOff => ("Bluetooth er slået fra på pc'en", "Slå det til for at få kontakt til telefonen. Det, du har skrevet, er gemt.", "Slå Bluetooth til"),
-            LinkState.AccessMissing => ($"Giv adgang på {name}", iPhone
-                ? "Gå til Indstillinger > Bluetooth > (i) ud for denne pc, og slå Vis notifikationer og Synkroniser kontakter til."
-                : "Åbn Bluetooth på telefonen, vælg denne pc, og slå adgang til beskeder og kontakter til.", "Åbn guiden"),
-            LinkState.Connected => ($"Appen kan ikke hente kontakter fra {name}", "Derfor kan du se numre i stedet for navne. Guiden viser, hvordan du giver adgang på telefonen.", "Åbn guiden"),
-            _ => ($"Ingen kontakt til {name}", "Tjek, at telefonen er i nærheden, og at Bluetooth er slået til. Appen forbinder selv igen. Det, du har skrevet, er gemt.", "Prøv igen")
+            LinkState.Busy => (Strings.Get("MainWindow.BusyTitle"), Strings.Format("MainWindow.BusyText", name), Strings.Get("MainWindow.ClosePhoneLink")),
+            LinkState.PhoneNotFound => (Strings.Format("MainWindow.PairAgainTitle", name), Strings.Get("MainWindow.PairAgainText"), Strings.Get("MainWindow.PairAgain")),
+            LinkState.BluetoothMissing => (Strings.Get("MainWindow.NoBluetoothTitle"), Strings.Get("MainWindow.NoBluetoothText"), Strings.Get("MainWindow.TryAgain")),
+            LinkState.BluetoothOff => (Strings.Get("MainWindow.BluetoothOffTitle"), Strings.Get("MainWindow.BluetoothOffText"), Strings.Get("MainWindow.TurnOnBluetooth")),
+            LinkState.AccessMissing => (Strings.Format("MainWindow.AccessTitle", name), iPhone
+                ? Strings.Get("MainWindow.AccessTextIPhone")
+                : Strings.Get("MainWindow.AccessTextAndroid"), Strings.Get("MainWindow.OpenGuide")),
+            LinkState.Connected => (Strings.Format("MainWindow.NoContactsTitle", name), Strings.Get("MainWindow.NoContactsText"), Strings.Get("MainWindow.OpenGuide")),
+            _ => (Strings.Format("MainWindow.NoContactTitle", name), Strings.Get("MainWindow.NoContactText"), Strings.Get("MainWindow.TryAgain"))
         };
         HelpBar.IsOpen = HelpBar.Title != "";
     }
@@ -872,40 +873,60 @@ public sealed partial class MainWindow : Window
     {
         var text = new TextBlock
         {
-            Text = $"Version {AppInfo.Version}\n\nBeskeder fra dine telefoner på Windows over Bluetooth.\n\nLavet af {AppInfo.Authors}",
+            Text = string.Join("\n\n", Strings.Format("About.Version", AppInfo.Version), Strings.Get("About.Description"), Strings.Format("About.MadeBy", AppInfo.Authors)),
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true
         };
+        var language = new ComboBox
+        {
+            Header = Strings.Get("About.Language"),
+            ItemsSource = Strings.Available.Select(l => l.Name).ToList(),
+            SelectedIndex = Strings.Available.ToList().FindIndex(l => l.Code == Strings.Language)
+        };
+        ToolTipService.SetToolTip(language, Strings.Get("About.LanguageRestarts"));
+        language.SelectionChanged += (_, _) =>
+        {
+            var chosen = Strings.Available[language.SelectedIndex].Code;
+            if (chosen == Strings.Language) return;
+            App.ChooseLanguage(chosen);
+            Quit(UpdateAtExit.Restart);
+        };
         var outcome = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(outcome, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var check = new Button { Content = "Søg efter ny version" };
+        var check = new Button { Content = Strings.Get("Update.Check") };
         check.Click += async (_, _) =>
         {
             check.IsEnabled = false;
             outcome.Visibility = Visibility.Visible;
-            outcome.Text = "Søger. Det kan tage lidt tid, hvis der er en ny version at hente...";
+            outcome.Text = Strings.Get("Update.Checking");
             outcome.Text = await _updater.CheckAsync() switch
             {
-                UpdateResult.Ready => $"Version {_updater.ReadyVersion} er hentet. Luk dette vindue, og tryk på Genstart nu.",
-                UpdateResult.Newest => "Du har den nyeste version.",
-                UpdateResult.NotInstalled => "Denne udgave kan ikke opdatere sig selv. Det kan kun de udgaver, der er installeret fra den officielle side.",
-                _ => "Kunne ikke hente en ny version lige nu. Prøv igen senere."
+                UpdateResult.Ready => Strings.Format("Update.Downloaded", _updater.ReadyVersion),
+                UpdateResult.Newest => Strings.Get("Update.Newest"),
+                UpdateResult.NotInstalled => Strings.Get("Update.NotInstalled"),
+                _ => Strings.Get("Update.Failed")
             };
             check.IsEnabled = true;
         };
-        var tryOut = new Button { Content = "Prøv notifikationer" };
+        var tryOut = new Button { Content = Strings.Get("Notification.Try") };
         var tried = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(tried, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var change = new Button { Visibility = Visibility.Collapsed };
         void TryOut()
         {
-            ShowNotification(new AppNotificationBuilder().AddText("iPhoneLink").AddText("Sådan ser en ny besked ud."), "iPhoneLink", "Sådan ser en ny besked ud.", ShowWindow);
+            var example = Strings.Get("Notification.Example");
+            ShowNotification(new AppNotificationBuilder().AddText("iPhoneLink").AddText(example), "iPhoneLink", example, ShowWindow);
             var off = _canNotify && AppNotificationManager.Default.Setting != AppNotificationSetting.Enabled;
-            tried.Text = off ? "Notifikationer er slået fra for iPhoneLink i Windows' indstillinger under System > Notifikationer."
-                : !UsesSimpleNotifications && _notifyError is null ? "Der kommer en notifikation nu. Ser du den ikke, så prøv de enkle i stedet. De har ikke et svarfelt."
-                : $"Der kommer en enkel notifikation nu, uden svarfelt.{(_canNotify ? "" : " Windows tillader ikke de almindelige lige nu.")}{(_notifyError is null ? "" : $" Fejlkode {_notifyError}.")}"
-                    + " Ser du den ikke, så tjek, at notifikationer er slået til i Windows, og at Forstyr ikke eller Fokushjælp er slået fra.";
-            change.Content = UsesSimpleNotifications ? "Brug de almindelige" : "Brug de enkle";
+            tried.Text = off ? Strings.Get("Notification.Off")
+                : !UsesSimpleNotifications && _notifyError is null ? Strings.Get("Notification.Coming")
+                : string.Join(" ", new[]
+                {
+                    Strings.Get("Notification.SimpleComing"),
+                    _canNotify ? null : Strings.Get("Notification.Refused"),
+                    _notifyError is null ? null : Strings.Format("Notification.ErrorCode", _notifyError),
+                    Strings.Get("Notification.NotSeen")
+                }.OfType<string>());
+            change.Content = UsesSimpleNotifications ? Strings.Get("Notification.UseRegular") : Strings.Get("Notification.UseSimple");
             tried.Visibility = Visibility.Visible;
             change.Visibility = _canNotify && !off ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -918,8 +939,8 @@ public sealed partial class MainWindow : Window
         ShowDialog(new ContentDialog
         {
             Title = "iPhoneLink",
-            Content = new StackPanel { Spacing = 12, Children = { text, check, outcome, tryOut, tried, change } },
-            CloseButtonText = "Luk",
+            Content = new StackPanel { Spacing = 12, Children = { text, language, check, outcome, tryOut, tried, change } },
+            CloseButtonText = Strings.Get("About.Close"),
             DefaultButton = ContentDialogButton.Close
         });
     }
@@ -928,7 +949,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowUpdate()
     {
-        UpdateBar.Title = $"Version {_updater.ReadyVersion} er klar";
+        UpdateBar.Title = Strings.Format("Update.ReadyTitle", _updater.ReadyVersion);
         UpdateBar.IsOpen = true;
     }
 
@@ -967,7 +988,7 @@ public sealed partial class MainWindow : Window
         catch (InvalidOperationException) { } // the taskbar is restarting
     }
 
-    private string UnreadText() => _unread switch { 0 => "", 1 => "1 ulæst besked", _ => $"{_unread} ulæste beskeder" };
+    private string UnreadText() => _unread switch { 0 => "", 1 => Strings.Format("Tray.Unread.One", _unread), _ => Strings.Format("Tray.Unread.Many", _unread) };
 
     // ---- Windows notifications ----
 
@@ -977,8 +998,8 @@ public sealed partial class MainWindow : Window
     private void Notify(PhoneLink link, StoredMessage message)
     {
         if (_active && message.Conversation == _key) return; // already on screen
-        var title = _store.GetTitle(link.Id, message.Address);
-        var text = (message.Sender is null ? "" : _store.GetSenderName(message) + ": ") + Display.Text(message.Text);
+        var title = Display.Address(_store.GetTitle(link.Id, message.Address));
+        var text = (message.Sender is null ? "" : Display.Address(_store.GetSenderName(message)) + ": ") + Display.Text(message.Text);
         var builder = new AppNotificationBuilder()
             .SetGroup(NotificationGroup(link.Id))
             .AddArgument("address", message.Address)
@@ -987,8 +1008,8 @@ public sealed partial class MainWindow : Window
             .AddText(text);
         if (PhoneLabel(link.Id) is { } label) builder.SetAttributionText(label.Name);
         if (PhoneAddress.CanReply(message.Address))
-            builder.AddTextBox("reply", "Skriv et svar", "")
-                .AddButton(new AppNotificationButton("Send").AddArgument("address", message.Address)
+            builder.AddTextBox("reply", Strings.Get("Notification.Reply"), "")
+                .AddButton(new AppNotificationButton(Strings.Get("Notification.Send")).AddArgument("address", message.Address)
                     .AddArgument("phone", link.Id.ToString(CultureInfo.InvariantCulture)).AddArgument("action", "reply").SetInputId("reply"));
         ShowNotification(builder, title, text, () => OpenFromNotification(link.Id, message.Address));
     }

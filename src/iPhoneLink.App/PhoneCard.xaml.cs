@@ -38,37 +38,35 @@ public sealed partial class PhoneCard : UserControl
         {
             Show(GroupsRow, false);
             Show(RepairPanel, false);
-            AccessText.Text = phone.InUse ? "Appen leder efter telefonen. Beskederne ligger på pc'en." : "Bruges ikke længere. Beskederne ligger stadig på pc'en.";
+            AccessText.Text = Strings.Get(phone.InUse ? "PhoneCard.LookingForPhone" : "PhoneCard.NoLongerUsed");
             return;
         }
         var (state, contacts, iPhone) = (Link.State, Link.Sync.Contacts, Link.Phone.IsIPhone);
         (var mark, MessagesText.Text) = state switch
         {
-            LinkState.Connected => (StepState.Done, "Beskeder"),
-            LinkState.AccessMissing => (StepState.Problem, iPhone ? "Beskeder: slå Vis notifikationer til" : "Beskeder: giv adgang på telefonen"),
-            LinkState.PhoneNotFound => (StepState.Problem, "Beskeder: telefonen skal parres igen"),
-            LinkState.OutOfReach or LinkState.Disconnected => (StepState.Problem, "Beskeder: ingen kontakt lige nu"),
-            LinkState.Busy => (StepState.Problem, "Beskeder: forbindelsen er optaget"),
-            LinkState.BluetoothOff or LinkState.BluetoothMissing => (StepState.Waiting, "Beskeder"),
-            _ => (StepState.Working, "Beskeder: forbinder...")
+            LinkState.Connected => (StepState.Done, Strings.Get("PhoneCard.Messages")),
+            LinkState.AccessMissing => (StepState.Problem, Strings.Get(iPhone ? "PhoneCard.MessagesTurnOnNotifications" : "PhoneCard.MessagesAllowAccess")),
+            LinkState.PhoneNotFound => (StepState.Problem, Strings.Get("PhoneCard.MessagesPairAgain")),
+            LinkState.OutOfReach or LinkState.Disconnected => (StepState.Problem, Strings.Get("PhoneCard.MessagesNoContact")),
+            LinkState.Busy => (StepState.Problem, Strings.Get("PhoneCard.MessagesBusy")),
+            LinkState.BluetoothOff or LinkState.BluetoothMissing => (StepState.Waiting, Strings.Get("PhoneCard.Messages")),
+            _ => (StepState.Working, Strings.Get("PhoneCard.MessagesConnecting"))
         };
         MessagesMark.Set(mark);
-        (mark, ContactsText.Text) = state != LinkState.Connected ? (StepState.Waiting, "Kontakter") : contacts switch
+        (mark, ContactsText.Text) = state != LinkState.Connected ? (StepState.Waiting, Strings.Get("PhoneCard.Contacts")) : contacts switch
         {
-            ContactsState.Ready => (StepState.Done, "Kontakter"),
-            ContactsState.AccessMissing => (StepState.Problem, iPhone ? "Kontakter: slå Synkroniser kontakter til" : "Kontakter: giv adgang på telefonen"),
-            ContactsState.Failed => (StepState.Problem, "Kontakter: kunne ikke hentes, prøver igen"),
-            _ => (StepState.Working, "Kontakter: henter, det kan tage lidt tid...")
+            ContactsState.Ready => (StepState.Done, Strings.Get("PhoneCard.Contacts")),
+            ContactsState.AccessMissing => (StepState.Problem, Strings.Get(iPhone ? "PhoneCard.ContactsTurnOnSync" : "PhoneCard.ContactsAllowAccess")),
+            ContactsState.Failed => (StepState.Problem, Strings.Get("PhoneCard.ContactsFailed")),
+            _ => (StepState.Working, Strings.Get("PhoneCard.ContactsLoading"))
         };
         ContactsMark.Set(mark);
         Show(GroupsRow, iPhone && state == LinkState.Connected);
         GroupsMark.Set(Link.KnowsGroups ? StepState.Done : StepState.Waiting);
-        GroupsText.Text = Link.KnowsGroups ? "Gruppebeskeder" : "Gruppebeskeder: venter på iPhonen...";
+        GroupsText.Text = Strings.Get(Link.KnowsGroups ? "PhoneCard.GroupMessages" : "PhoneCard.GroupMessagesWaiting");
         ShowRepair(state, iPhone);
         var away = state is LinkState.OutOfReach or LinkState.Disconnected;
-        AccessText.Text = away ? "Er telefonen tændt og i nærheden, men der stadig ikke er kontakt? Så vælg Par igen under knappen med de tre prikker." : iPhone
-            ? "Gå til Indstillinger > Bluetooth på iPhonen, og tryk på (i) ud for denne pc. Slå Vis notifikationer og Synkroniser kontakter til. Kan du ikke se dem, så gå tilbage, og åbn siden igen."
-            : "Sig ja, hvis telefonen spørger om adgang til beskeder og kontakter. Ellers åbn Bluetooth på telefonen, vælg denne pc, og slå begge dele til.";
+        AccessText.Text = Strings.Get(away ? "PhoneCard.NoContactHelp" : iPhone ? "PhoneCard.AccessHelpIPhone" : "PhoneCard.AccessHelpAndroid");
         Show(AccessText, (away && !_repairAsked) || state is LinkState.AccessMissing or LinkState.Connecting || (state == LinkState.Connected && contacts is ContactsState.AccessMissing or ContactsState.Failed));
     }
 
@@ -77,11 +75,8 @@ public sealed partial class PhoneCard : UserControl
         if (state == LinkState.Connected && !_wasConnected) _repairAsked = false; // it worked
         _wasConnected = state == LinkState.Connected;
         var gone = state == LinkState.PhoneNotFound;
-        RepairText.Text = (gone ? "Pc'en og telefonen er ikke længere parret rigtigt, også selvom telefonen viser, at de er. Det kan ske, hvis Phone Link har været åben. " : "")
-            + "Dine beskeder på pc'en bliver, hvor de er.";
-        RepairStep1.Text = iPhone
-            ? "1. Gå til Indstillinger > Bluetooth på iPhonen, tryk på (i) ud for denne pc, og vælg Glem denne enhed. Spring over, hvis pc'en ikke er på listen."
-            : "1. Åbn Bluetooth på telefonen, vælg denne pc, og glem den eller fjern parringen. Spring over, hvis pc'en ikke er på listen.";
+        RepairText.Text = Strings.Get(gone ? "PhoneCard.PairingBroken" : "PhoneCard.MessagesStay");
+        RepairStep1.Text = Strings.Get(iPhone ? "PhoneCard.RepairStep1IPhone" : "PhoneCard.RepairStep1Android");
         Show(RepairPanel, gone || _repairAsked);
         Show(CancelRepairButton, !gone);
     }
@@ -144,8 +139,7 @@ public sealed partial class PhoneCard : UserControl
 
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
-        RemoveText.Text = $"Alle beskeder, kladder og kontakter fra {Phone.Name} bliver slettet fra denne pc. Det kan ikke fortrydes. Der bliver ikke slettet noget på selve telefonen."
-            + (Phone.IsIPhone ? " Tilføjer du den igen, kan kun de 10 nyeste beskeder hentes." : "");
+        RemoveText.Text = Strings.Format(Phone.IsIPhone ? "PhoneCard.RemoveWarningIPhone" : "PhoneCard.RemoveWarning", Phone.Name);
         Show(RenamePanel, false);
         Show(StopPanel, false);
         Show(RemovePanel, true);
