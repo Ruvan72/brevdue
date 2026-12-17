@@ -329,8 +329,8 @@
                             <StackPanel HorizontalAlignment="{x:Bind Side}" MaxWidth="560" Spacing="4">
                                 <TextBlock Text="{x:Bind Sender, Mode=OneWay}" Visibility="{x:Bind SenderVisibility, Mode=OneWay}" Margin="2,4,0,0" TextTrimming="CharacterEllipsis"
                                            FontSize="{x:Bind local:TextSizes.Current.Caption, Mode=OneWay}" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Border Background="{x:Bind Background}" CornerRadius="14" Padding="14,7,14,9" HorizontalAlignment="{x:Bind Side}">
-                                    <TextBlock x:Name="MessageText" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <Border Background="{x:Bind Background}" CornerRadius="14" Padding="14,7,14,9" HorizontalAlignment="{x:Bind Side}" ContextRequested="Bubble_ContextRequested">
+                                    <TextBlock x:Name="MessageText" ContextRequested="Bubble_ContextRequested" Text="{x:Bind Text}" FontSize="{x:Bind local:TextSizes.Current.Body, Mode=OneWay}" Foreground="{x:Bind Foreground}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </Border>
                                 <!-- Reactions, such as a heart, sit on the lower corner of the bubble -->
                                 <Border Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}" HorizontalAlignment="{x:Bind Side}" Margin="10,-14,10,0" Padding="7,1,7,2" CornerRadius="11"

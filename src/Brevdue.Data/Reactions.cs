@@ -15,7 +15,7 @@ public sealed record ShownMessage(StoredMessage Message, IReadOnlyList<Reaction>
 /// </summary>
 public static partial class Reactions
 {
-    private static readonly string[] DanishVerbs = ["føjede", "reagerede", "elskede", "kunne", "grinede", "fremhævede", "satte", "stillede", "gav", "fjernede"];
+    private static readonly string[] DanishVerbs = ["føjede", "reagerede", "elskede", "kunne", "grinede", "fremhævede", "satte", "stillede", "gav", "syntes", "fjernede"];
     private static readonly string[] EnglishVerbs = ["added", "reacted", "loved", "liked", "disliked", "laughed", "emphasized", "emphasised", "questioned", "gave", "removed"];
     private static readonly string[] RemoveVerbs = ["fjernede", "removed"];
     /// <summary>A name can come before the verb, such as in «Pernille ❤️ liked “Ja”».</summary>
@@ -24,9 +24,9 @@ public static partial class Reactions
     /// <summary>The first words that match decide, so a dislike is found before a like.</summary>
     private static readonly (string Emoji, string[] Words)[] Kinds =
     [
-        ("👎", ["ikke lide", "synes ikke om", "tommelfinger ned", "dislike", "thumbs down"]),
+        ("👎", ["ikke lide", "synes ikke om", "syntes ikke om", "tommelfinger ned", "dislike", "thumbs down"]),
         ("❤️", ["hjerte", "elskede", "heart", "loved"]),
-        ("👍", ["lide", "synes godt om", "tommelfinger", "like", "thumbs up"]),
+        ("👍", ["lide", "synes godt om", "syntes godt om", "syntes om", "tommelfinger", "like", "thumbs up"]),
         ("😂", ["grin", "latter", "haha", "ha ha", "laugh"]),
         ("‼️", ["udråbstegn", "fremhæv", "emphasi", "exclamation"]),
         ("❓", ["spørgsmål", "question"]),
@@ -67,7 +67,9 @@ public static partial class Reactions
         var given = new Dictionary<long, List<Reaction>>();
         foreach (var message in messages)
         {
-            if (Parse(message.Text) is not { } reaction || FindTarget(shown, reaction.Quoted) is not { } target)
+            // One the user sent that may not have gone out stays a message, so it can be sent again.
+            if (message.Status is MessageStatus.Failed or MessageStatus.Uncertain
+                || Parse(message.Text) is not { } reaction || FindTarget(shown, reaction.Quoted) is not { } target)
             {
                 shown.Add(message);
                 continue;
@@ -78,6 +80,18 @@ public static partial class Reactions
         }
         return [.. shown.Select(m => new ShownMessage(m, given.TryGetValue(m.Id, out var list) ? list : []))];
     }
+
+    /// <summary>The text a reaction quotes. A long one is cut short, which <see cref="Fold"/> also understands.</summary>
+    public static string Quote(string text)
+    {
+        text = Plain(text);
+        if (text.Length <= MaxQuote) return text;
+        var cut = text[..MaxQuote];
+        if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
+        return cut.TrimEnd() + "…";
+    }
+
+    private const int MaxQuote = 200;
 
     private static string ReactorOf(StoredMessage message) => message.IsOutgoing ? "" : message.Sender ?? message.Address;
 

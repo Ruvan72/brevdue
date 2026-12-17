@@ -31,6 +31,13 @@
   "MainWindow.To": "To",
   "MainWindow.RecipientHint": "Type a name or number and press Enter",
   "MainWindow.TryAgain": "Try again",
+  "MainWindow.React": "React with {0}",
+  "MainWindow.Unreact": "Remove {0}",
+  "MainWindow.CopyText": "Copy text",
+  // Sent to the other person. Brevdue shows it as a reaction when it starts with a word it knows, such as Reacted, Removed,
+  // Reagerede or Fjernede, so ask for a new word to be added to src/Brevdue.Data/Reactions.cs if your language needs one.
+  "Reaction.Add": "Reacted {0} to “{1}”",
+  "Reaction.Remove": "Removed {0} from “{1}”",
   "MainWindow.Empty": "Choose a conversation or start a new message.",
   "MainWindow.MembersUnknown": "The iPhone doesn't say exactly who is in the group. Choose them once, and then you can write here.",
   "MainWindow.ChooseMembers": "Choose members",

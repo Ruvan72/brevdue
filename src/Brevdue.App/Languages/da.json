@@ -30,6 +30,13 @@
   "MainWindow.To": "Til",
   "MainWindow.RecipientHint": "Skriv et navn eller nummer, og tryk Enter",
   "MainWindow.TryAgain": "Prøv igen",
+  "MainWindow.React": "Reagér med {0}",
+  "MainWindow.Unreact": "Fjern {0}",
+  "MainWindow.CopyText": "Kopiér tekst",
+  // Sent to the other person. Brevdue shows it as a reaction when it starts with a word it knows, such as Reacted, Removed,
+  // Reagerede or Fjernede, so ask for a new word to be added to src/Brevdue.Data/Reactions.cs if your language needs one.
+  "Reaction.Add": "Reagerede med {0} på “{1}”",
+  "Reaction.Remove": "Fjernede {0} fra “{1}”",
   "MainWindow.Empty": "Vælg en samtale, eller start en ny besked.",
   "MainWindow.MembersUnknown": "iPhonen fortæller ikke, præcis hvem der er med i gruppen. Vælg dem én gang, så kan du skrive her.",
   "MainWindow.ChooseMembers": "Vælg medlemmer",

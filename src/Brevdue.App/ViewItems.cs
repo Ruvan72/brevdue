@@ -155,6 +155,8 @@ public sealed partial class MessageItem(ShownMessage shown, StoredMessage? previ
     public Visibility ReactionsVisibility => Reactions == "" ? Visibility.Collapsed : Visibility.Visible;
     /// <summary>Who reacted with what, for the tooltip and a screen reader.</summary>
     public string ReactionsName { get; private set; } = string.Join(", ", shown.Reactions.Select(r => $"{nameOf(r.From)} {r.Emoji}"));
+    /// <summary>The reaction the user has given the message, if any.</summary>
+    public string? OwnReaction { get; private set; } = shown.Reactions.FirstOrDefault(r => r.From.IsOutgoing)?.Emoji;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Shows a new status in the bubble that is there already. Replacing it would make it blink. Returns false if the text itself differs.</summary>
@@ -163,8 +165,8 @@ public sealed partial class MessageItem(ShownMessage shown, StoredMessage? previ
         if (newer.Source.Text != Source.Text || newer.Side != Side) return false;
         var changed = newer.Info != Info || newer.Day != Day || newer.CanRetry != CanRetry || newer.Sender != Sender
             || newer.Reactions != Reactions || newer.ReactionsName != ReactionsName;
-        (Source, Info, Day, CanRetry, Sender, Reactions, ReactionsName) =
-            (newer.Source, newer.Info, newer.Day, newer.CanRetry, newer.Sender, newer.Reactions, newer.ReactionsName);
+        (Source, Info, Day, CanRetry, Sender, Reactions, ReactionsName, OwnReaction) =
+            (newer.Source, newer.Info, newer.Day, newer.CanRetry, newer.Sender, newer.Reactions, newer.ReactionsName, newer.OwnReaction);
         if (!changed) return true;
         foreach (var name in new[] { nameof(Info), nameof(RetryVisibility), nameof(Day), nameof(DayVisibility), nameof(Sender), nameof(SenderVisibility),
                      nameof(Reactions), nameof(ReactionsVisibility), nameof(ReactionsName) }) PropertyChanged?.Invoke(this, new(name));
