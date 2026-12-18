@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Shown in the app under "Om Brevdue". -->
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <Product>Brevdue</Product>
     <Authors>Ruvan Fernando, Claude (Anthropic)</Authors>
     <Nullable>enable</Nullable>
