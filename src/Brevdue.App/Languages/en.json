@@ -30,6 +30,8 @@
   "MainWindow.From": "From",
   "MainWindow.To": "To",
   "MainWindow.RecipientHint": "Type a name or number and press Enter",
+  "MainWindow.AddRecipientHint": "Add more for a group, or press Enter to write",
+  "MainWindow.RemoveRecipient": "Remove {0}",
   "MainWindow.TryAgain": "Try again",
   "MainWindow.React": "React with {0}",
   "MainWindow.Unreact": "Remove {0}",
