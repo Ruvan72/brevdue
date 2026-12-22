@@ -168,6 +168,7 @@ public sealed class MessageStore : IDisposable
             CREATE TABLE IF NOT EXISTS phones(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, iphone INTEGER NOT NULL, in_use INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS groups(phone INTEGER NOT NULL, label TEXT NOT NULL, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS aliases(dedupe TEXT PRIMARY KEY, id INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS deleted(conversation TEXT NOT NULL, time INTEGER NOT NULL, hash TEXT NOT NULL);
             """);
         // Added after the first version: 1 = read here, but the phone has not been told yet.
         if (Scalar("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'tell_phone'") is null)
@@ -338,6 +339,7 @@ public sealed class MessageStore : IDisposable
                 Execute("""
                     DELETE FROM messages WHERE phone_of(conversation) = $id;
                     DELETE FROM aliases WHERE phone_of(dedupe) = $id;
+                    DELETE FROM deleted WHERE phone_of(conversation) = $id;
                     DELETE FROM drafts WHERE phone_of(conversation) = $id;
                     DELETE FROM pins WHERE phone_of(conversation) = $id;
                     DELETE FROM contacts WHERE phone = $id;
@@ -436,17 +438,75 @@ public sealed class MessageStore : IDisposable
     {
         lock (_lock)
         {
+            if (IsKnown(dedupe)) return; // also one the user has deleted
             var key = KeyFor(phone, address);
             // It can have waited in the queue for up to an hour, and the clocks may differ a little.
+            var (from, to) = (time - SentWithin, time.AddMinutes(2));
             var own = ReadMessages("WHERE conversation = $key AND dedupe IS NULL AND status IN (3, 5) AND time BETWEEN $from AND $to ORDER BY time, id",
-                ("$key", key), ("$from", time.AddMinutes(-65).ToUnixTimeMilliseconds()), ("$to", time.AddMinutes(2).ToUnixTimeMilliseconds()))
+                ("$key", key), ("$from", from.ToUnixTimeMilliseconds()), ("$to", to.ToUnixTimeMilliseconds()))
                 .FirstOrDefault(m => Plain(m.Text) == Plain(text));
             if (own is not null) Execute("UPDATE messages SET dedupe = $dedupe, status = 3 WHERE id = $id", ("$dedupe", dedupe), ("$id", own.Id));
+            // Sent from the PC and deleted there before the phone listed it.
+            else if (Scalar("""
+                DELETE FROM deleted WHERE rowid = (SELECT rowid FROM deleted WHERE conversation = $key AND hash = $hash AND time BETWEEN $from AND $to LIMIT 1) RETURNING 1
+                """, ("$key", key), ("$hash", HashOf(text)), ("$from", from.ToUnixTimeMilliseconds()), ("$to", to.ToUnixTimeMilliseconds())) is not null)
+                Execute("INSERT INTO aliases VALUES($dedupe, 0) ON CONFLICT(dedupe) DO NOTHING", ("$dedupe", dedupe));
             else Execute("""
                 INSERT INTO messages(conversation, address, name, text, time, status, unread, dedupe)
                 VALUES($key, $address, $name, $text, $time, 6, 0, $dedupe) ON CONFLICT(dedupe) DO NOTHING
                 """, ("$key", key), ("$address", address), ("$name", name), ("$text", text), ("$time", time.ToUnixTimeMilliseconds()), ("$dedupe", dedupe));
         }
+    }
+
+    private static readonly TimeSpan SentWithin = TimeSpan.FromMinutes(65);
+
+    /// <summary>Enough to recognise a deleted message without keeping its text.</summary>
+    private static string HashOf(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Plain(text))));
+
+    /// <summary>
+    /// Deletes a message from the PC, with the reactions to it, which make no sense without it. Nothing is deleted on the phone, so what
+    /// the phone calls the message is remembered, and its list does not bring it back. A message that has not been sent yet never goes out.
+    /// Returns false for one that is being sent right now.
+    /// </summary>
+    public bool DeleteMessage(long id)
+    {
+        lock (_lock)
+        {
+            if (ReadMessages("WHERE id = $id", ("$id", id)).FirstOrDefault() is not { } message) return true;
+            if (message.Status == MessageStatus.Sending) return false;
+            var reactions = Reactions.To(ReadMessages("WHERE conversation = $key ORDER BY time, id", ("$key", message.Conversation)), id);
+            using var transaction = _db.BeginTransaction();
+            foreach (var gone in reactions.Where(r => r.Status != MessageStatus.Sending).Prepend(message)) Forget(gone);
+            transaction.Commit();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Deletes everything in a conversation from the PC, also its draft and pin, so it leaves the list. As with <see cref="DeleteMessage"/>,
+    /// nothing is deleted on the phone, and a message that is being sent right now stays.
+    /// </summary>
+    public void DeleteConversation(string conversation)
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (var gone in ReadMessages("WHERE conversation = $key AND status <> 2", ("$key", conversation))) Forget(gone);
+            Execute("DELETE FROM drafts WHERE conversation = $key; DELETE FROM pins WHERE conversation = $key;", ("$key", conversation));
+            transaction.Commit();
+        }
+    }
+
+    private void Forget(StoredMessage message)
+    {
+        Execute("DELETE FROM deleted WHERE time < $old", ("$old", (DateTimeOffset.Now - SentWithin - SentWithin).ToUnixTimeMilliseconds()));
+        // Number 0 is no message. A number can be used again, and the key must not lead to a new message.
+        Execute("""
+            INSERT INTO aliases SELECT dedupe, 0 FROM messages WHERE id = $id AND dedupe IS NOT NULL ON CONFLICT(dedupe) DO NOTHING;
+            UPDATE aliases SET id = 0 WHERE id = $id;
+            INSERT INTO deleted SELECT conversation, time, $hash FROM messages WHERE id = $id AND dedupe IS NULL AND status IN (3, 5);
+            DELETE FROM messages WHERE id = $id;
+            """, ("$id", message.Id), ("$hash", HashOf(message.Text)));
     }
 
     public StoredMessage? Find(string dedupe)
@@ -480,6 +540,9 @@ public sealed class MessageStore : IDisposable
     {
         lock (_lock) return ReadMessages("WHERE status = 1 AND phone_of(conversation) = $phone ORDER BY time, id LIMIT 1", ("$phone", phone)).FirstOrDefault();
     }
+
+    /// <summary>Returns false if the message is no longer waiting, as the user has deleted it.</summary>
+    public bool StartSending(long id) => Scalar("UPDATE messages SET status = 2 WHERE id = $id AND status = 1 RETURNING id", ("$id", id)) is not null;
 
     public void SetStatus(long id, MessageStatus status) =>
         Execute("UPDATE messages SET status = $s WHERE id = $id", ("$s", (int)status), ("$id", id));
@@ -808,7 +871,8 @@ public sealed class MessageStore : IDisposable
                 using var transaction = _db.BeginTransaction();
                 foreach (var message in ReadMessages("""
                     WHERE status = 0 AND sender IS NOT NULL AND phone_of(conversation) <> $phone
-                      AND NOT EXISTS (SELECT 1 FROM messages copy WHERE copy.dedupe = $phone || ':via' || char(10) || messages.dedupe) ORDER BY time, id
+                      AND NOT EXISTS (SELECT 1 FROM messages copy WHERE copy.dedupe = $phone || ':via' || char(10) || messages.dedupe)
+                      AND NOT EXISTS (SELECT 1 FROM aliases WHERE aliases.dedupe = $phone || ':via' || char(10) || messages.dedupe) ORDER BY time, id
                     """, ("$phone", iPhone.Id)))
                 {
                     var receiver = PhoneOf(message.Conversation);

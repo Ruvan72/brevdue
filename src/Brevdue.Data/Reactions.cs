@@ -61,7 +61,20 @@ public static partial class Reactions
     /// Leaves out the messages that are reactions, and puts them on the messages they are about. Each person has one reaction
     /// to a message at a time, so a newer one takes the place of the one before. Oldest first, as the messages are given.
     /// </summary>
-    public static List<ShownMessage> Fold(IReadOnlyList<StoredMessage> messages)
+    public static List<ShownMessage> Fold(IReadOnlyList<StoredMessage> messages) => Fold(messages, null);
+
+    /// <summary>The messages that are reactions to a message, also those a newer one has taken the place of.</summary>
+    public static List<StoredMessage> To(IReadOnlyList<StoredMessage> messages, long id)
+    {
+        var reactions = new List<StoredMessage>();
+        Fold(messages, (target, reaction) =>
+        {
+            if (target.Id == id) reactions.Add(reaction);
+        });
+        return reactions;
+    }
+
+    private static List<ShownMessage> Fold(IReadOnlyList<StoredMessage> messages, Action<StoredMessage, StoredMessage>? folded)
     {
         var shown = new List<StoredMessage>();
         var given = new Dictionary<long, List<Reaction>>();
@@ -74,6 +87,7 @@ public static partial class Reactions
                 shown.Add(message);
                 continue;
             }
+            folded?.Invoke(target, message);
             if (!given.TryGetValue(target.Id, out var list)) given[target.Id] = list = [];
             list.RemoveAll(r => ReactorOf(r.From) == ReactorOf(message));
             if (reaction.Emoji is { } emoji) list.Add(new(emoji, message));

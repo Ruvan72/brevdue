@@ -386,8 +386,8 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         ExpireQueue();
         while (store.NextQueued(phone) is { } message)
         {
+            if (!store.StartSending(message.Id)) continue; // deleted in the meantime
             using var timeout = Timeout(ct);
-            store.SetStatus(message.Id, MessageStatus.Sending);
             DataChanged?.Invoke();
             var result = MessageStatus.Uncertain;
             try

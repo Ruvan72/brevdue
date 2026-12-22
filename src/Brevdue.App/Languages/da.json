@@ -35,6 +35,12 @@
   "MainWindow.React": "Reagér med {0}",
   "MainWindow.Unreact": "Fjern {0}",
   "MainWindow.CopyText": "Kopiér tekst",
+  "MainWindow.DeleteMessage": "Slet besked",
+  "MainWindow.DeleteWarning": "Beskeden bliver slettet fra denne pc og kan ikke hentes igen. Den bliver ikke slettet på telefonen eller hos den, du skriver med.",
+  "MainWindow.DeleteConversation": "Slet samtale",
+  "MainWindow.DeleteConversationWarning": "Alle beskeder fra {0} bliver slettet fra denne pc og kan ikke hentes igen. Der bliver ikke slettet noget på selve telefonen.",
+  "MainWindow.Delete": "Slet",
+  "MainWindow.Cancel": "Annuller",
   // Sent to the other person. Brevdue shows it as a reaction when it starts with a word it knows, such as Reacted, Removed,
   // Reagerede or Fjernede, so ask for a new word to be added to src/Brevdue.Data/Reactions.cs if your language needs one.
   "Reaction.Add": "Reagerede med {0} på “{1}”",

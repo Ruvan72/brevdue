@@ -563,7 +563,36 @@ public sealed partial class MainWindow : Window
             Clipboard.SetContent(data);
         };
         panel.Children.Add(copy);
+        if (message.Source.Status != MessageStatus.Sending) // that one goes out anyway
+        {
+            var delete = new Button { Content = Strings.Get("MainWindow.DeleteMessage"), Style = (Style)Application.Current.Resources["QuietButton"], HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            delete.Click += (_, _) =>
+            {
+                flyout.Hide();
+                ConfirmDelete(message);
+            };
+            panel.Children.Add(delete);
+        }
         flyout.Content = panel;
+    }
+
+    /// <summary>Asks first, as a deleted message cannot be fetched again.</summary>
+    private void ConfirmDelete(MessageItem message)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = Strings.Get("MainWindow.DeleteMessage"),
+            Content = new TextBlock { Text = Strings.Get("MainWindow.DeleteWarning"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get("MainWindow.Delete"),
+            CloseButtonText = Strings.Get("MainWindow.Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        dialog.PrimaryButtonClick += (_, _) =>
+        {
+            _store.DeleteMessage(message.Id);
+            Refresh();
+        };
+        ShowDialog(dialog);
     }
 
     /// <summary>Only a text from someone else, in a conversation that can be written to. A picture cannot be quoted.</summary>
@@ -617,9 +646,35 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
         var entry = new MenuFlyoutItem { Text = item.PinText, Icon = new FontIcon { Glyph = item.PinGlyph } };
         entry.Click += (_, _) => TogglePin(item.Source.Phone, item.Source.Address, item.Source.Pinned);
-        var menu = new MenuFlyout { Items = { entry } };
+        var delete = new MenuFlyoutItem { Text = Strings.Get("MainWindow.DeleteConversation"), Icon = new FontIcon { Glyph = "\uE74D" } };
+        delete.Click += (_, _) => ConfirmDelete(item);
+        var menu = new MenuFlyout { Items = { entry, delete } };
         if (e.TryGetPosition(row, out var position)) menu.ShowAt(row, position);
         else menu.ShowAt(row); // opened from the keyboard
+    }
+
+    /// <summary>Everything from a person, such as spam. Asks first, as it cannot be fetched again.</summary>
+    private void ConfirmDelete(ConversationItem item)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = Strings.Get("MainWindow.DeleteConversation"),
+            Content = new TextBlock { Text = Strings.Format("MainWindow.DeleteConversationWarning", item.Source.Title), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get("MainWindow.Delete"),
+            CloseButtonText = Strings.Get("MainWindow.Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        dialog.PrimaryButtonClick += (_, _) =>
+        {
+            if (item.Key == _key)
+            {
+                Composer.Text = ""; // otherwise it would be saved as a draft again
+                CloseConversation();
+            }
+            _store.DeleteConversation(item.Key);
+            Refresh();
+        };
+        ShowDialog(dialog);
     }
 
     // ---- Menu of the open conversation ----
