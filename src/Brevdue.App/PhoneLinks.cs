@@ -18,6 +18,8 @@ public sealed class PhoneLink
     public string Name => Phone.Name;
     public LinkState State => _fixedState ?? Sync.State;
     public bool KnowsGroups => _fixedState is not null || Sync.KnowsGroups;
+    /// <summary>In percent, or null when the phone does not tell. In demo mode an iPhone has a level, as a real one would.</summary>
+    public int? Battery => _fixedState is null ? Sync.Battery : Phone.IsIPhone ? 86 : null;
 
     internal void Start(Task after) => _running = Task.Run(async () =>
     {
@@ -127,6 +129,7 @@ public sealed class PhoneLinks(MessageStore store, bool demo) : IDisposable
         sync.StateChanged += _ => Changed?.Invoke();
         sync.ContactsChanged += _ => Changed?.Invoke();
         sync.GroupsChanged += () => Changed?.Invoke();
+        sync.BatteryChanged += () => Changed?.Invoke();
         sync.DataChanged += () => DataChanged?.Invoke();
         if (demo) sync.DataChanged += () => _ = DeliverInDemoAsync(phone.Id);
         sync.MessageArrived += message => MessageArrived?.Invoke(link, message);

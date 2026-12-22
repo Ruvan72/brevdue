@@ -16,6 +16,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 
 - **Conversations in one place.** Messages are grouped by person, with names and pictures from the phone's contacts.
 - **Several phones at the same time.** Each conversation shows which phone it belongs to, and you can show one phone at a time. A number on each phone's name shows its unread messages. Replies always go out from the phone the conversation belongs to, and one phone can be out of range without affecting the others.
+- **Battery level.** An iPhone's battery level is shown beside the phone at the top, and for each phone in the setup guide. Android phones do not tell it over Bluetooth.
 - **Group messages.** A group is a conversation of its own, with the sender's name above each message, and you can write to the whole group. To start a new group, add several people under **To** in a new message. If an iPhone does not tell exactly who is in a group, you choose the members once before the app sends anything.
 - **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.

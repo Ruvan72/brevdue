@@ -32,4 +32,7 @@ public interface IPhoneGateway
 
     /// <summary>Reports what an iPhone shows as notifications, starting with those it shows already. Runs until the connection is lost.</summary>
     Task WatchNotificationsAsync(Action listening, Action<PhoneNotification> onNotification, CancellationToken ct);
+
+    /// <summary>Reports the phone's battery level in percent, and again as it changes. Runs until the connection is lost, and fails if the phone does not tell.</summary>
+    Task WatchBatteryAsync(Action<int> onLevel, CancellationToken ct);
 }

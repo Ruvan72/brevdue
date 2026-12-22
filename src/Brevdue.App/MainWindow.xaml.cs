@@ -925,8 +925,27 @@ public sealed partial class MainWindow : Window
         StatusDot.Fill = new SolidColorBrush(connected > 0 && connected == links.Count ? Colors.SeaGreen
             : connected > 0 || _links.IsSearching || links.Any(l => l.State == LinkState.Connecting) ? Colors.Orange : Colors.OrangeRed);
         ShowToolTip();
+        ShowBattery(links);
         ShowHelp(links, connected > 0);
         OfferSetup();
+    }
+
+    /// <summary>Beside the phone at the top. With several phones, the tooltip tells which level is whose.</summary>
+    private void ShowBattery(IReadOnlyList<PhoneLink> links)
+    {
+        var known = links.Where(l => l.Battery is not null).ToList();
+        var text = string.Join("\n", known.Select(l => BatteryLevel.Describe(l.Battery!.Value, l.Name)).Prepend(Strings.Get("MainWindow.SetUp")));
+        if (text == AutomationProperties.GetName(SetupButton)) return; // nothing to redraw, which would also close an open tooltip
+        BatteryPanel.Children.Clear();
+        foreach (var link in known)
+        {
+            var level = new BatteryLevel();
+            level.Set(link.Battery, link.Name);
+            BatteryPanel.Children.Add(level);
+        }
+        BatteryPanel.Visibility = known.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(SetupButton, text);
+        ToolTipService.SetToolTip(SetupButton, text);
     }
 
     private static string Describe(LinkState state) => Strings.Get(state switch

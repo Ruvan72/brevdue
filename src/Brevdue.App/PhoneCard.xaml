@@ -11,10 +11,12 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon Glyph="&#xE8EA;" FontSize="16" />
                 <TextBlock x:Name="NameText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                <Button x:Name="MenuButton" Grid.Column="2" Width="36" Height="32" Padding="0" Style="{StaticResource QuietButton}"
+                <local:BatteryLevel x:Name="Battery" Grid.Column="2" />
+                <Button x:Name="MenuButton" Grid.Column="3" Width="36" Height="32" Padding="0" Style="{StaticResource QuietButton}"
                         AutomationProperties.Name="{local:Translate Key=PhoneCard.Options}" ToolTipService.ToolTip="{local:Translate Key=PhoneCard.Options}">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                     <Button.Flyout>

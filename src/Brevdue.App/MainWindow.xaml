@@ -52,8 +52,13 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid MinHeight="36">
-                <StackPanel Orientation="Horizontal" Spacing="12" Margin="4,0,80,0" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
+            <Grid MinHeight="36" ColumnSpacing="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="4,0,0,0" Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}">
                     <Viewbox Width="26" Height="26" VerticalAlignment="Center">
                         <Path StrokeThickness="3" StrokeLineJoin="Round" Data="M5,3 H19 A3,3 0 0 1 22,6 V14 A3,3 0 0 1 19,17 H11 L6,21 V17 H5 A3,3 0 0 1 2,14 V6 A3,3 0 0 1 5,3 Z">
                             <Path.Stroke>
@@ -66,9 +71,12 @@
                     </Viewbox>
                     <TextBlock Text="{local:Translate Key=MainWindow.Messages}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
                 </StackPanel>
-                <Button Width="36" Height="36" Margin="0,0,40,0" Padding="0" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="Setup_Click" UseSystemFocusVisuals="False"
+                <Button x:Name="SetupButton" Grid.Column="1" Height="36" Padding="7,0" Style="{StaticResource QuietButton}" Click="Setup_Click" UseSystemFocusVisuals="False"
                         Visibility="{x:Bind local:SidePanel.Current.Details, Mode=OneWay}"
                         AutomationProperties.Name="{local:Translate Key=MainWindow.SetUp}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.SetUp}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <!-- One for each phone that tells its level -->
+                    <StackPanel x:Name="BatteryPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed" />
                     <Viewbox Width="22" Height="22">
                         <Grid Width="24" Height="24">
                             <Path Data="M9,1 H15 A3.5,3.5 0 0 1 18.5,4.5 V19.5 A3.5,3.5 0 0 1 15,23 H9 A3.5,3.5 0 0 1 5.5,19.5 V4.5 A3.5,3.5 0 0 1 9,1 Z">
@@ -82,8 +90,9 @@
                             <Path Fill="White" Data="M10.5,3.2 H13.5 A0.6,0.6 0 0 1 13.5,4.4 H10.5 A0.6,0.6 0 0 1 10.5,3.2 Z M7.5,6 H16.5 V17.5 H7.5 Z M12,18.6 A1.6,1.6 0 1 1 11.99,18.6 Z" />
                         </Grid>
                     </Viewbox>
+                    </StackPanel>
                 </Button>
-                <Button x:Name="ToggleButton" Width="36" Height="36" Padding="0" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="TogglePanel_Click"
+                <Button x:Name="ToggleButton" Grid.Column="2" Width="36" Height="36" Padding="0" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="TogglePanel_Click"
                         AutomationProperties.Name="{local:Translate Key=MainWindow.TogglePanel}" ToolTipService.ToolTip="{local:Translate Key=MainWindow.TogglePanel}">
                     <FontIcon Glyph="&#xE700;" FontSize="14" />
                 </Button>
