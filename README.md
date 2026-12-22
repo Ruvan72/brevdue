@@ -19,6 +19,7 @@ Read and send your phone's messages from a Windows PC over Bluetooth. Works with
 - **Battery level.** An iPhone's battery level is shown beside the phone at the top, and for each phone in the setup guide. Android phones do not tell it over Bluetooth.
 - **Group messages.** A group is a conversation of its own, with the sender's name above each message, and you can write to the whole group. To start a new group, add several people under **To** in a new message. If an iPhone does not tell exactly who is in a group, you choose the members once before the app sends anything.
 - **Pinned people.** Keep the people you write with most at the top, sorted by name. Point at a person in the list and click the pin.
+- **Delete a message or a conversation.** Right-click a message and choose **Delete message**, or right-click a person in the list and choose **Delete conversation** to remove everything from that sender, such as spam. It is deleted from the PC only, not on the phone or for the person you write with, and it is not fetched again.
 - **Drafts are never lost.** Every keystroke is saved, so your text survives a lost connection or a restart.
 - **Reconnects by itself** when the phone is back in range.
 - **No accidental duplicates.** If the connection drops while a message is being sent, the app shows that the outcome is uncertain and lets you decide whether to try again.
