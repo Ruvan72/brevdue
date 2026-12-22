@@ -33,6 +33,7 @@ public sealed partial class PhoneCard : UserControl
     {
         Phone = phone;
         NameText.Text = phone.Name;
+        Battery.Set(Link?.Battery);
         foreach (var part in new UIElement[] { MessagesRow, ContactsRow, RepairItem, StopItem }) Show(part, Link is not null);
         if (Link is null)
         {

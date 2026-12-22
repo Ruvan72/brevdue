@@ -25,6 +25,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     public const string UnknownSender = "Ukendt";
     private static readonly TimeSpan LookBackInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan WatchAgainAfter = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan BatteryAgainAfter = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
     private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}",
         _groupsMeta = $"groups:{phone}";
@@ -47,6 +48,9 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     /// <summary>False when an iPhone does not tell which messages belong to a group.</summary>
     public bool KnowsGroups => _notifications.IsListening;
     public event Action? GroupsChanged;
+    /// <summary>In percent. Null while the phone is away, and for a phone that does not tell.</summary>
+    public int? Battery { get; private set; }
+    public event Action? BatteryChanged;
     /// <summary>Messages, their status or contacts changed.</summary>
     public event Action? DataChanged;
     /// <summary>A new unread message arrived (not raised for the first import).</summary>
@@ -132,7 +136,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             SetState(LinkState.Connected);
             _isIPhone = store.GetPhones().Any(p => p.Id == phone && p.IsIPhone);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var watching = _isIPhone ? WatchNotificationsAsync(ended.Token) : Task.CompletedTask;
+            var watching = Task.WhenAll(_isIPhone ? WatchNotificationsAsync(ended.Token) : Task.CompletedTask, WatchBatteryAsync(ended.Token));
             try
             {
                 while (true)
@@ -179,6 +183,25 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             catch (Exception) { } // out of reach, or another program is using them: tried again in a moment
             SetListening(false);
             try { await Task.Delay(WatchAgainAfter, ct); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>A level from earlier would mislead, so it is forgotten as soon as the phone stops telling.</summary>
+    private async Task WatchBatteryAsync(CancellationToken ct)
+    {
+        void Set(int? level)
+        {
+            if (Battery == level) return;
+            Battery = level;
+            BatteryChanged?.Invoke();
+        }
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Run(() => gateway.WatchBatteryAsync(level => Set(level), ct), ct); }
+            catch (Exception) { } // the phone does not tell, or the connection was lost: tried again in a moment
+            Set(null);
+            try { await Task.Delay(BatteryAgainAfter, ct); }
             catch (OperationCanceledException) { }
         }
     }

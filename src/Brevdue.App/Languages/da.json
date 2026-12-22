@@ -53,6 +53,7 @@
   "MainWindow.ConnectedTo": "Forbundet til {0}",
   "MainWindow.PhonesConnected": "{0} telefoner forbundet",
   "MainWindow.PhoneState": "{0}: {1}",
+  "Battery.Level": "Batteri {0}",
   "MainWindow.StateConnected": "forbundet",
   "MainWindow.StateConnecting": "forbinder...",
   "MainWindow.StateBusy": "forbindelsen er optaget",

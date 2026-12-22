@@ -78,6 +78,8 @@ public sealed class BluetoothGateway(NotificationHub hub, string deviceId) : IPh
         await client.RunAsync(onNotification, ct, listening);
     }
 
+    public Task WatchBatteryAsync(Action<int> onLevel, CancellationToken ct) => PhoneBattery.WatchAsync(deviceId, onLevel, ct);
+
     private async Task<Stream> OpenAsync(RfcommServiceId service, CancellationToken ct)
     {
         switch (await PhonePairing.GetRadioStatusAsync())

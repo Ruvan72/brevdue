@@ -54,6 +54,7 @@
   "MainWindow.ConnectedTo": "Connected to {0}",
   "MainWindow.PhonesConnected": "{0} phones connected",
   "MainWindow.PhoneState": "{0}: {1}",
+  "Battery.Level": "Battery {0}",
   "MainWindow.StateConnected": "connected",
   "MainWindow.StateConnecting": "connecting...",
   "MainWindow.StateBusy": "the connection is busy",
