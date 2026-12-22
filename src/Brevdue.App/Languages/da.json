@@ -29,6 +29,8 @@
   "MainWindow.From": "Fra",
   "MainWindow.To": "Til",
   "MainWindow.RecipientHint": "Skriv et navn eller nummer, og tryk Enter",
+  "MainWindow.AddRecipientHint": "Tilføj flere for en gruppe, eller tryk Enter for at skrive",
+  "MainWindow.RemoveRecipient": "Fjern {0}",
   "MainWindow.TryAgain": "Prøv igen",
   "MainWindow.React": "Reagér med {0}",
   "MainWindow.Unreact": "Fjern {0}",

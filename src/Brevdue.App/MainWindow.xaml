@@ -278,8 +278,9 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <AutoSuggestBox x:Name="RecipientBox" Grid.Column="1" Header="{local:Translate Key=MainWindow.To}" PlaceholderText="{local:Translate Key=MainWindow.RecipientHint}"
-                                    TextMemberPath="Name"
+                    <StackPanel Grid.Column="1" Spacing="6">
+                    <AutoSuggestBox x:Name="RecipientBox" Header="{local:Translate Key=MainWindow.To}" PlaceholderText="{local:Translate Key=MainWindow.RecipientHint}"
+                                    TextMemberPath="Name" PreviewKeyDown="RecipientBox_PreviewKeyDown"
                                     TextChanged="RecipientBox_TextChanged" QuerySubmitted="RecipientBox_QuerySubmitted">
                         <AutoSuggestBox.ItemTemplate>
                             <DataTemplate x:DataType="local:ContactSuggestion">
@@ -291,6 +292,26 @@
                             </DataTemplate>
                         </AutoSuggestBox.ItemTemplate>
                     </AutoSuggestBox>
+                    <!-- Those chosen so far: two or more make a group. -->
+                    <ScrollViewer x:Name="RecipientScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Visibility="Collapsed">
+                        <ItemsRepeater x:Name="RecipientList">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Orientation="Horizontal" Spacing="6" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="local:ContactSuggestion">
+                                    <Button Tag="{x:Bind Number}" Click="RemoveRecipient_Click" Padding="10,3,8,3" CornerRadius="14"
+                                            AutomationProperties.Name="{x:Bind RemoveText}" ToolTipService.ToolTip="{x:Bind RemoveText}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center" />
+                                            <FontIcon Glyph="&#xE711;" FontSize="10" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
+                    </StackPanel>
                 </Grid>
             </Grid>
 

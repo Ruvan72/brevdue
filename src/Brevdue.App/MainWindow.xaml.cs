@@ -45,6 +45,7 @@ public sealed partial class MainWindow : Window
     private int _filter; // only conversations on this phone; 0 is all
     private readonly Dictionary<int, (SelectorBarItem Item, InfoBadge Badge)> _filterItems = [];
     private IReadOnlyList<Phone> _senders = []; // what can be chosen for a new message
+    private readonly ObservableCollection<ContactSuggestion> _recipients = []; // of a new message: two or more make a group
     private IReadOnlyDictionary<int, Phone> _phones = new Dictionary<int, Phone>(); // also those no longer in use
     private string? _key;
     private bool _updatingFilter;
@@ -666,7 +667,8 @@ public sealed partial class MainWindow : Window
 
     private void OpenConversation(Conversation conversation) => OpenConversation(conversation.Phone, conversation.Address);
 
-    private void OpenConversation(int phone, string address, bool draftIsSaved = false)
+    /// <param name="starting">For a new message: the recipients stay visible, so more can be added.</param>
+    private void OpenConversation(int phone, string address, bool draftIsSaved = false, bool starting = false)
     {
         if (!draftIsSaved) SaveDraft(); // of the conversation being left
         address = _store.CurrentAddress(phone, address);
@@ -678,11 +680,14 @@ public sealed partial class MainWindow : Window
         Composer.Select(Composer.Text.Length, 0);
         HeaderAddress.Text = !GroupAddress.IsGroup(address) ? address
             : GroupAddress.IsUnknown(address) ? Strings.Get("MainWindow.NoMembersYet") : GroupAddress.TitleOfSize(GroupAddress.MembersOf(address).Count + 1);
-        Header.Visibility = Visibility.Visible;
-        NewHeader.Visibility = Visibility.Collapsed;
+        if (!starting)
+        {
+            Header.Visibility = Visibility.Visible;
+            NewHeader.Visibility = Visibility.Collapsed;
+        }
         ShowState(); // about this phone
         Refresh();
-        if (Composer.IsEnabled) Composer.Focus(FocusState.Programmatic);
+        if (!starting && Composer.IsEnabled) Composer.Focus(FocusState.Programmatic);
     }
 
     private void CloseConversation()
@@ -781,6 +786,7 @@ public sealed partial class MainWindow : Window
         _links.Find(_phone)!.Sync.Send(_address, text); // stored before the field is cleared
         Composer.Text = "";
         SaveDraft(); // at once, so the text cannot come back as a draft
+        if (NewHeader.Visibility == Visibility.Visible) OpenConversation(_phone, _address, draftIsSaved: true); // the new message is now a conversation
     }
 
     private void Retry_Click(object sender, RoutedEventArgs e)
@@ -794,6 +800,8 @@ public sealed partial class MainWindow : Window
     {
         RecipientBox.Text = "";
         RecipientBox.ItemsSource = null;
+        _recipients.Clear();
+        UpdateRecipients();
         Header.Visibility = Visibility.Collapsed;
         NewHeader.Visibility = Visibility.Visible;
         FromBox.SelectedItem = null;
@@ -821,7 +829,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>A contact's number can be written differently for another phone.</summary>
-    private void FromBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => RecipientBox.ItemsSource = Suggest(RecipientBox.Text);
+    private void FromBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RecipientBox.ItemsSource = Suggest(RecipientBox.Text);
+        if (_recipients.Count > 0 && NewHeader.Visibility == Visibility.Visible) ShowRecipients(); // the same people, from the other phone
+    }
 
     private void RecipientBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -831,12 +843,66 @@ public sealed partial class MainWindow : Window
     private void RecipientBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         if (FromBox.SelectedItem is not PhoneLink { Id: var phone }) { ShowSetup(); return; }
-        if (ContactSuggestion.Choose(_store, phone, args) is { } number) OpenConversation(phone, number);
+        if (args.ChosenSuggestion is null && args.QueryText.Trim().Length == 0)
+        {
+            if (_recipients.Count > 0 && Composer.IsEnabled) Composer.Focus(FocusState.Keyboard); // Enter in the empty field: done choosing
+            return;
+        }
+        if (ContactSuggestion.Choose(_store, phone, args) is { } chosen)
+        {
+            if (!_recipients.Any(r => _store.KeyFor(phone, r.Number) == _store.KeyFor(phone, chosen.Number))) _recipients.Add(chosen);
+            sender.Text = "";
+            sender.ItemsSource = null;
+            ShowRecipients();
+        }
         else
         {
             sender.ItemsSource = Suggest(args.QueryText);
             sender.IsSuggestionListOpen = true;
         }
+    }
+
+    /// <summary>Backspace in the empty field removes the last one chosen.</summary>
+    private void RecipientBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Back || RecipientBox.Text.Length > 0 || _recipients.Count == 0) return;
+        e.Handled = true;
+        _recipients.RemoveAt(_recipients.Count - 1);
+        ShowRecipients();
+    }
+
+    private void RemoveRecipient_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string number } || _recipients.FirstOrDefault(r => r.Number == number) is not { } removed) return;
+        _recipients.Remove(removed);
+        ShowRecipients();
+        RecipientBox.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>The conversation with those chosen so far is shown below, so earlier messages to the same people can be seen.</summary>
+    private void ShowRecipients()
+    {
+        UpdateRecipients();
+        if (FromBox.SelectedItem is not PhoneLink { Id: var phone }) return;
+        if (_recipients.Count == 0) { CloseConversation(); return; } // what was written stays as a draft for the last one
+        // What has been written so far goes along to the new recipients.
+        var text = Composer.Text;
+        if (_address is not null && text.Length > 0)
+        {
+            Composer.Text = "";
+            SaveDraft();
+        }
+        var address = _recipients.Count == 1 ? _recipients[0].Number : GroupAddress.Of(_recipients.Select(r => r.Number));
+        OpenConversation(phone, address, starting: true);
+        if (text.Length > 0) Composer.Text = Composer.Text.Length == 0 ? text : text + "\n" + Composer.Text;
+        Composer.Select(Composer.Text.Length, 0);
+    }
+
+    private void UpdateRecipients()
+    {
+        RecipientList.ItemsSource ??= _recipients;
+        RecipientScroller.Visibility = _recipients.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipientBox.PlaceholderText = Strings.Get(_recipients.Count > 0 ? "MainWindow.AddRecipientHint" : "MainWindow.RecipientHint");
     }
 
     private List<ContactSuggestion> Suggest(string text) =>

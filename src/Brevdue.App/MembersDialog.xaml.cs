@@ -64,7 +64,7 @@ public sealed partial class MembersDialog : ContentDialog
 
     private void AddBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        if (ContactSuggestion.Choose(_store, _phone, args) is not { } number)
+        if (ContactSuggestion.Choose(_store, _phone, args) is not { Number: var number })
         {
             sender.ItemsSource = ContactSuggestion.Find(_store, _phone, args.QueryText);
             sender.IsSuggestionListOpen = true;
