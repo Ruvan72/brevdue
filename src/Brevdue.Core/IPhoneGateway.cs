@@ -1,4 +1,5 @@
 using Brevdue.Core.Ancs;
+using Brevdue.Core.Map;
 
 namespace Brevdue.Core;
 
@@ -23,8 +24,8 @@ public sealed class PhoneBusyException(Exception? inner = null) : IOException("A
 /// <summary>Access to one phone, independent of the Bluetooth implementation.</summary>
 public interface IPhoneGateway
 {
-    /// <summary>Raised when the phone reports a change in its messages.</summary>
-    event Action? MessagesChanged;
+    /// <summary>Raised when a phone reports a change in its messages. Phones share the service, so it can be about another phone.</summary>
+    event Action<MapEvent>? MessagesChanged;
 
     Task<Stream> OpenMessagesAsync(CancellationToken ct);
     Task<Stream> OpenContactsAsync(CancellationToken ct);

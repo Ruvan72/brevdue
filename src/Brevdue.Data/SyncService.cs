@@ -27,13 +27,25 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
     private static readonly TimeSpan WatchAgainAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan BatteryAgainAfter = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan QueueLifetime = TimeSpan.FromHours(1);
+    private static readonly TimeSpan FailureComesWithin = TimeSpan.FromMinutes(1), NoticeComesWithin = TimeSpan.FromMinutes(10), ClocksDiffer = TimeSpan.FromSeconds(5);
     private readonly string _importedMeta = $"imported:{phone}", _contactsMeta = $"contacts:{phone}",
         _groupsMeta = $"groups:{phone}";
     private readonly GroupNotifications _notifications = new(store, phone);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private Task _contacts = Task.CompletedTask;
+    // What the phone called the messages it accepted, to know which one it later reports as not sent.
+    private readonly Lock _sentLock = new();
+    private readonly Dictionary<string, Accepted> _sentHandles = [];
+    private readonly Dictionary<string, DateTime> _failedHandles = [];
     private DateTime _lookedBack;
     private bool _isIPhone;
+
+    /// <param name="Receiver">As the phone names them.</param>
+    private sealed record Accepted(long Id, string Receiver, DateTime Time)
+    {
+        /// <summary>The phone has shown a notification about a message to this receiver.</summary>
+        public bool IsNamed { get; set; }
+    }
 
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Shorter while something is unread, to notice soon when it is read on the phone.</summary>
@@ -75,7 +87,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
 
     public async Task RunAsync(CancellationToken ct)
     {
-        gateway.MessagesChanged += Wake;
+        gateway.MessagesChanged += OnPhoneEvent;
         var failures = 0;
         try
         {
@@ -106,7 +118,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
-            gateway.MessagesChanged -= Wake;
+            gateway.MessagesChanged -= OnPhoneEvent;
             await _contacts; // nothing may be stored after the phone has been stopped
         }
     }
@@ -134,6 +146,11 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
         {
             connected();
             SetState(LinkState.Connected);
+            lock (_sentLock) // handles may be reused in a new session
+            {
+                _sentHandles.Clear();
+                _failedHandles.Clear();
+            }
             _isIPhone = store.GetPhones().Any(p => p.Id == phone && p.IsIPhone);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var watching = Task.WhenAll(_isIPhone ? WatchNotificationsAsync(ended.Token) : Task.CompletedTask, WatchBatteryAsync(ended.Token));
@@ -144,6 +161,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
                     var firstImport = store.GetMeta(_importedMeta) != "1";
                     // Messages from before the app knew about groups are looked at again once.
                     var findGroups = !_isIPhone && store.GetMeta(_groupsMeta) != "1";
+                    await FindNotSentAsync(map, ct);
                     await SyncInboxAsync(map, firstImport, findGroups, ct);
                     await SyncSentAsync(map, firstImport, findGroups, ct);
                     if (firstImport) store.SetMeta(_importedMeta, "1");
@@ -175,6 +193,7 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             {
                 await Task.Run(() => gateway.WatchNotificationsAsync(() => SetListening(true), n =>
                 {
+                    NoticeNotSent(n);
                     if (!_notifications.Add(n)) return;
                     store.AddSentFromOtherPhones();
                     DataChanged?.Invoke();
@@ -374,8 +393,8 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
             try
             {
                 var members = GroupAddress.MembersOf(message.Address);
-                await map.SendAsync(members.Count > 0 ? members : [message.Address], message.Text, asMms: members.Count > 0 && !_isIPhone, timeout.Token);
-                result = MessageStatus.Sent;
+                var handle = await map.SendAsync(members.Count > 0 ? members : [message.Address], message.Text, asMms: members.Count > 0 && !_isIPhone, timeout.Token);
+                result = HasFailedAlready(handle, message) ? MessageStatus.Failed : MessageStatus.Sent;
             }
             catch (Exception e) when (e is ObexException or ArgumentException) { result = MessageStatus.Failed; } // clear refusal
             finally
@@ -385,6 +404,73 @@ public sealed class SyncService(IPhoneGateway gateway, MessageStore store, int p
                 DataChanged?.Invoke();
             }
         }
+    }
+
+    /// <summary>The phone accepts a message before it tries to send it, and reports afterwards if that failed.</summary>
+    private void OnPhoneEvent(MapEvent e)
+    {
+        if (e is { Type: "SendingFailure" or "DeliveryFailure", Handle: { Length: > 0 } handle })
+        {
+            Accepted? sent;
+            lock (_sentLock)
+                if (!_sentHandles.Remove(handle, out sent)) _failedHandles[handle] = DateTime.UtcNow; // can come before the handle is known
+            if (sent is not null)
+            {
+                store.SetStatus(sent.Id, MessageStatus.Failed);
+                DataChanged?.Invoke();
+            }
+        }
+        Wake();
+    }
+
+    private bool HasFailedAlready(string? handle, StoredMessage message)
+    {
+        if (handle is not { Length: > 0 }) return false;
+        var receiver = store.GetTitle(phone, message.Address);
+        lock (_sentLock)
+        {
+            if (_failedHandles.Remove(handle, out var failed) && DateTime.UtcNow - failed < FailureComesWithin) return true;
+            _sentHandles[handle] = new(message.Id, receiver, DateTime.UtcNow);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// An iPhone does not report a message it could not send. It shows a notification that names the receiver,
+    /// in the phone's own language, and keeps the message in its outbox.
+    /// </summary>
+    private void NoticeNotSent(PhoneNotification n)
+    {
+        if (n.AppId != PhoneNotification.MessagesApp || n.Event.Kind != AncsEventKind.Added || n.Event.IsPreExisting) return;
+        var named = false;
+        lock (_sentLock)
+            foreach (var sent in _sentHandles.Values.Where(s => n.Message.Contains(s.Receiver) && !(n.Time?.UtcDateTime < s.Time - ClocksDiffer)))
+                named = sent.IsNamed = true;
+        if (named) Wake();
+    }
+
+    /// <summary>The notification alone could be a message that mentions the receiver, so the outbox decides.</summary>
+    private async Task FindNotSentAsync(MapClient map, CancellationToken ct)
+    {
+        lock (_sentLock)
+        {
+            foreach (var (handle, sent) in _sentHandles.Where(s => DateTime.UtcNow - s.Value.Time > NoticeComesWithin).ToList()) _sentHandles.Remove(handle);
+            if (!_sentHandles.Values.Any(s => s.IsNamed)) return;
+        }
+        using var timeout = Timeout(ct);
+        IReadOnlyList<MapMessageInfo> outbox;
+        try { outbox = await map.ListAsync("outbox", PageSize, timeout.Token); }
+        catch (Exception e) when (e is ObexException or System.Xml.XmlException) { return; } // not shared, or empty: asked again next time
+        var changed = false;
+        foreach (var info in outbox)
+        {
+            Accepted? sent;
+            lock (_sentLock)
+                if (!_sentHandles.TryGetValue(info.Handle, out sent) || !sent.IsNamed || !_sentHandles.Remove(info.Handle)) continue;
+            store.SetStatus(sent.Id, MessageStatus.Failed);
+            changed = true;
+        }
+        if (changed) DataChanged?.Invoke();
     }
 
     /// <summary>A message should not suddenly go out many hours after it was written.</summary>

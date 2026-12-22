@@ -185,10 +185,38 @@ async Task Send()
     var text = Option("--text") ?? throw new ArgumentException("Angiv --text.");
     Console.Write($"Send \"{text}\" til {to}? Skriv ja: ");
     if (Console.ReadLine()?.Trim().ToLowerInvariant() != "ja") { Console.WriteLine("Ikke sendt."); return; }
+    using var server = await MnsServer.StartAsync();
+    server.StatusChanged += s => Console.WriteLine($"MNS: {s}");
+    server.EventReceived += e => Console.WriteLine($"HÆNDELSE {e.Type} type={e.MessageType} mappe={e.Folder} handle={e.Handle}");
+    // A failed message may only show as a notification on the phone.
+    var notifications = KeepRunning("Notifikationer", Ancs);
     await using var map = await OpenMap();
-    using var timeout = Timeout(60);
-    await map.SendAsync([to], text, ct: timeout.Token);
-    Console.WriteLine("Telefonen har accepteret beskeden. Tjek på iPhonen, at den blev sendt, og med hvilken farve.");
+    string? handle;
+    using (var timeout = Timeout(60))
+    {
+        await map.SetNotificationsAsync(true, timeout.Token);
+        await Task.Delay(5000, timeout.Token); // so the notifications the phone shows already are listed before the message
+        handle = await map.SendAsync([to], text, ct: timeout.Token);
+        Console.WriteLine($"Telefonen har accepteret beskeden. handle={handle ?? "(intet)"}");
+    }
+    Console.WriteLine("Tjek på iPhonen, om den blev sendt. Viser i 3 minutter, hvad telefonen melder om den (Ctrl+C stopper).");
+    for (var i = 0; i < 12 && !stop.IsCancellationRequested; i++)
+    {
+        await Task.Delay(15_000, stop.Token);
+        foreach (var folder in new[] { "outbox", "sent" })
+        {
+            try
+            {
+                using var timeout = Timeout(30);
+                var list = await map.ListAsync(folder, 10, timeout.Token);
+                var own = list.FirstOrDefault(m => m.Handle == handle);
+                Console.WriteLine($"MAPPE {folder}: {list.Count} beskeder{(own is null ? "" : $", heriblandt den sendte (type={own.Type})")}");
+            }
+            catch (Exception x) when (x is Brevdue.Core.Obex.ObexException or System.Xml.XmlException) { Console.WriteLine($"MAPPE {folder}: {x.Message}"); }
+        }
+    }
+    stop.Cancel();
+    await notifications;
 }
 
 async Task Listen()

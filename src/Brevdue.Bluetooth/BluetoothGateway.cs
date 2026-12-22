@@ -1,5 +1,6 @@
 using Brevdue.Core;
 using Brevdue.Core.Ancs;
+using Brevdue.Core.Map;
 using Windows.Devices.Bluetooth.Rfcomm;
 using Windows.Devices.Radios;
 
@@ -15,7 +16,7 @@ public sealed class NotificationHub : IDisposable
     private Radio? _radio; // kept, as its event stops when it is collected
     private volatile bool _radioWasOff;
 
-    public event Action? MessagesChanged;
+    public event Action<MapEvent>? MessagesChanged;
 
     /// <summary>
     /// Advertising does not survive the radio being switched off, so it starts over when a phone connects.
@@ -33,7 +34,7 @@ public sealed class NotificationHub : IDisposable
             _radioWasOff = false;
             _server = await MnsServer.StartAsync();
             _started = DateTime.UtcNow;
-            _server.EventReceived += _ => MessagesChanged?.Invoke();
+            _server.EventReceived += e => MessagesChanged?.Invoke(e);
         }
         finally { _gate.Release(); }
     }
@@ -66,7 +67,7 @@ public sealed class BluetoothGateway(NotificationHub hub, string deviceId) : IPh
 {
     private const int AddressInUse = unchecked((int)0x80072740);
 
-    public event Action? MessagesChanged { add => hub.MessagesChanged += value; remove => hub.MessagesChanged -= value; }
+    public event Action<MapEvent>? MessagesChanged { add => hub.MessagesChanged += value; remove => hub.MessagesChanged -= value; }
 
     public Task<Stream> OpenMessagesAsync(CancellationToken ct) => OpenAsync(PhoneConnector.MessageAccess, ct);
     public Task<Stream> OpenContactsAsync(CancellationToken ct) => OpenAsync(PhoneConnector.PhoneBookAccess, ct);
